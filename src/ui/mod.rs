@@ -3,6 +3,7 @@ mod cards;
 mod hardware_view;
 mod header;
 mod history_view;
+mod maintenance_view;
 mod overview;
 mod settings_view;
 mod theme;
@@ -27,6 +28,7 @@ use crate::autostart;
 use crate::checks;
 use crate::hardware::{self, HardwareSnapshot};
 use crate::i18n;
+use crate::maintenance::{self, MaintenanceSnapshot};
 use crate::model::{Category, DiagnosticReport, Severity};
 use crate::report_export;
 use crate::settings::{AppSettings, Language, NotifyLevel, ThemePreference};
@@ -40,6 +42,7 @@ pub enum ActiveTab {
     Overview,
     Category(Category),
     Hardware,
+    Maintenance,
     History,
     Settings,
 }
@@ -85,6 +88,7 @@ pub fn run_gui(initial_tab: ActiveTab) {
 pub struct SysvetView {
     pub report: Option<DiagnosticReport>,
     pub hardware: Option<HardwareSnapshot>,
+    pub maintenance: Option<MaintenanceSnapshot>,
     pub history: Vec<BootSnapshot>,
     pub scanning: bool,
     pub smart_scanning: bool,
@@ -118,6 +122,7 @@ impl SysvetView {
         let mut view = Self {
             report: None,
             hardware: None,
+            maintenance: None,
             history: snapshot::load_history(),
             scanning: false,
             smart_scanning: false,
@@ -143,18 +148,20 @@ impl SysvetView {
         cx.notify();
 
         cx.spawn(async move |this, cx| {
-            let (report, hardware, history) = cx
+            let (report, hardware, maintenance, history) = cx
                 .background_executor()
                 .spawn(async {
                     let report = checks::run_all_checks();
                     let hardware = hardware::collect_hardware_snapshot();
+                    let maintenance = maintenance::collect_maintenance(&report);
                     let history = snapshot::load_history();
-                    (report, hardware, history)
+                    (report, hardware, maintenance, history)
                 })
                 .await;
             let _ = this.update(cx, |view, cx| {
                 view.report = Some(report);
                 view.hardware = Some(hardware);
+                view.maintenance = Some(maintenance);
                 view.history = history;
                 view.scanning = false;
                 cx.notify();
@@ -492,6 +499,18 @@ impl SysvetView {
                         }),
                     ))
                     .child(sidebar_nav_item(
+                        "nav-maintenance",
+                        s.tab_maintenance,
+                        IconName::Sparkles,
+                        self.active_tab == ActiveTab::Maintenance,
+                        None,
+                        p,
+                        cx.listener(|view, _, _, cx| {
+                            view.active_tab = ActiveTab::Maintenance;
+                            cx.notify();
+                        }),
+                    ))
+                    .child(sidebar_nav_item(
                         "nav-history",
                         s.tab_history,
                         IconName::Layers,
@@ -695,6 +714,10 @@ impl Render for SysvetView {
                                 }
                                 ActiveTab::Hardware => {
                                     hardware_view::render_hardware(self).into_any_element()
+                                }
+                                ActiveTab::Maintenance => {
+                                    maintenance_view::render_maintenance(self, cx)
+                                        .into_any_element()
                                 }
                                 ActiveTab::History => {
                                     history_view::render_history(self).into_any_element()

@@ -10,6 +10,7 @@ pub struct Strings {
     pub status_issues: &'static str,
     pub tab_all: &'static str,
     pub tab_hardware: &'static str,
+    pub tab_maintenance: &'static str,
     pub tab_history: &'static str,
     pub tab_settings: &'static str,
     pub filter_all: &'static str,
@@ -65,6 +66,12 @@ pub struct Strings {
     pub hw_gpu_title: &'static str,
     pub hw_storage_title: &'static str,
     pub hw_thermals_title: &'static str,
+    pub pre_update_ready: &'static str,
+    pub pre_update_caution: &'static str,
+    pub run_system_update: &'static str,
+    pub maint_tasks_title: &'static str,
+    pub maint_nothing_to_clean: &'static str,
+    pub maint_cache_title: &'static str,
 }
 
 const EN: Strings = Strings {
@@ -76,6 +83,7 @@ const EN: Strings = Strings {
     status_issues: "Issues Found",
     tab_all: "Overview",
     tab_hardware: "Hardware",
+    tab_maintenance: "Maintenance",
     tab_history: "History",
     tab_settings: "Settings",
     filter_all: "All Checks",
@@ -131,6 +139,12 @@ const EN: Strings = Strings {
     hw_gpu_title: "GRAPHICS ADAPTERS",
     hw_storage_title: "MOUNTED FILESYSTEMS",
     hw_thermals_title: "THERMAL SENSORS",
+    pre_update_ready: "Ready to Update",
+    pre_update_caution: "Review Before Updating",
+    run_system_update: "Run System Update",
+    maint_tasks_title: "SAFE CLEANUP ACTIONS",
+    maint_nothing_to_clean: "System caches and logs are already lean — nothing to clean right now.",
+    maint_cache_title: "LARGEST ~/.cache DIRECTORIES",
 };
 
 const TR: Strings = Strings {
@@ -142,6 +156,7 @@ const TR: Strings = Strings {
     status_issues: "Sorun Bulundu",
     tab_all: "Genel Bakış",
     tab_hardware: "Donanım",
+    tab_maintenance: "Bakım",
     tab_history: "Geçmiş",
     tab_settings: "Ayarlar",
     filter_all: "Tüm Kontroller",
@@ -197,6 +212,12 @@ const TR: Strings = Strings {
     hw_gpu_title: "EKRAN KARTLARI",
     hw_storage_title: "BAĞLI DOSYA SİSTEMLERİ",
     hw_thermals_title: "SICAKLIK SENSÖRLERİ",
+    pre_update_ready: "Güncellemeye Hazır",
+    pre_update_caution: "Güncellemeden Önce Kontrol Et",
+    run_system_update: "Sistemi Güncelle",
+    maint_tasks_title: "GÜVENLİ TEMİZLİK AKSİYONLARI",
+    maint_nothing_to_clean: "Önbellekler ve loglar zaten temiz — şu an temizlenecek bir şey yok.",
+    maint_cache_title: "EN BÜYÜK ~/.cache KLASÖRLERİ",
 };
 
 pub fn tr(lang: Language) -> &'static Strings {

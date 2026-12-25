@@ -5,6 +5,7 @@ mod cli;
 mod custom_checks;
 mod hardware;
 mod i18n;
+mod maintenance;
 mod model;
 mod report_export;
 mod settings;
@@ -61,6 +62,7 @@ fn parse_tab_arg(args: &[String]) -> Option<ui::ActiveTab> {
                 "hygiene" => Some(ui::ActiveTab::Category(model::Category::SystemHygiene)),
                 "packages" => Some(ui::ActiveTab::Category(model::Category::Packages)),
                 "hardware" => Some(ui::ActiveTab::Hardware),
+                "maintenance" | "pre-update" => Some(ui::ActiveTab::Maintenance),
                 "history" => Some(ui::ActiveTab::History),
                 "settings" => Some(ui::ActiveTab::Settings),
                 _ => None,
@@ -86,6 +88,27 @@ fn main() -> ExitCode {
     if args.iter().any(|a| a == "-h" || a == "--help") {
         print_usage();
         return ExitCode::SUCCESS;
+    }
+
+    if args.iter().any(|a| a == "--pre-update") {
+        let report = checks::run_all_checks();
+        let maint = maintenance::collect_maintenance(&report);
+        println!(
+            "Pre-Update Check: {}",
+            if maint.pre_update.ready {
+                "READY TO UPDATE"
+            } else {
+                "REVIEW BEFORE UPDATING"
+            }
+        );
+        for (ok, msg) in &maint.pre_update.items {
+            println!("  [{}] {msg}", if *ok { "OK" } else { "!!" });
+        }
+        return if maint.pre_update.ready {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::from(1)
+        };
     }
 
     if args.iter().any(|a| a == "--tray") {
