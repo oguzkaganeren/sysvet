@@ -11,6 +11,7 @@ pub fn run_checks() -> Vec<CheckResult> {
         check_display_and_portals(),
         check_audio_stack(),
         check_network_stack(),
+        check_dns_and_vpn(),
     ];
     if let Some(va) = check_video_acceleration() {
         results.push(va);
@@ -299,6 +300,83 @@ fn has_nameserver() -> bool {
                 .any(|l| l.starts_with("nameserver "))
         })
         .unwrap_or(false)
+}
+
+fn check_dns_and_vpn() -> CheckResult {
+    use std::net::ToSocketAddrs as _;
+    use std::time::Instant;
+
+    let vpn_ifaces: Vec<String> = fs::read_dir("/sys/class/net")
+        .ok()
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| {
+            n.starts_with("wg")
+                || n.starts_with("tun")
+                || n.starts_with("tailscale")
+                || n.starts_with("proton")
+        })
+        .collect();
+
+    let start = Instant::now();
+    let resolved = ("archlinux.org", 443).to_socket_addrs();
+    let elapsed_ms = start.elapsed().as_millis();
+
+    let vpn_note = if vpn_ifaces.is_empty() {
+        String::new()
+    } else {
+        format!(" • VPN: {}", vpn_ifaces.join(", "))
+    };
+
+    match resolved {
+        Ok(mut addrs) => {
+            let mut has_v4 = false;
+            let mut has_v6 = false;
+            for a in addrs.by_ref() {
+                if a.is_ipv4() {
+                    has_v4 = true;
+                } else {
+                    has_v6 = true;
+                }
+            }
+            let stack = match (has_v4, has_v6) {
+                (true, true) => "IPv4 + IPv6",
+                (true, false) => "IPv4",
+                (false, true) => "IPv6",
+                (false, false) => "none",
+            };
+            if elapsed_ms >= 500 {
+                CheckResult::new(
+                    "drivers.dns_latency",
+                    Category::DriversAndHardware,
+                    Severity::Warn,
+                    format!("Slow DNS resolution ({elapsed_ms}ms)"),
+                    format!("Resolved archlinux.org ({stack}){vpn_note}"),
+                )
+                .with_fix(
+                    "Slow DNS lookups make browsing and package updates feel sluggish. Check your DNS server.",
+                    Some("resolvectl statistics"),
+                )
+            } else {
+                CheckResult::new(
+                    "drivers.dns_latency",
+                    Category::DriversAndHardware,
+                    Severity::Pass,
+                    format!("DNS resolution fast ({elapsed_ms}ms)"),
+                    format!("Protocol: {stack}{vpn_note}"),
+                )
+            }
+        }
+        Err(_) => CheckResult::new(
+            "drivers.dns_latency",
+            Category::DriversAndHardware,
+            Severity::Info,
+            "DNS probe could not resolve archlinux.org",
+            format!("System may be offline or sandboxed{vpn_note}"),
+        ),
+    }
 }
 
 fn check_display_and_portals() -> CheckResult {

@@ -5,6 +5,7 @@ mod i18n;
 mod model;
 mod report_export;
 mod settings;
+mod smart;
 mod snapshot;
 mod terminal;
 mod ui;
@@ -77,6 +78,14 @@ fn main() -> ExitCode {
 
     if args.iter().any(|a| a == "-h" || a == "--help") {
         print_usage();
+        return ExitCode::SUCCESS;
+    }
+
+    if args.iter().any(|a| a == "--smart") {
+        let smart_checks = smart::run_deep_smart_scan();
+        for c in smart_checks {
+            println!("[{:4}] {} — {}", c.severity.label(), c.title, c.summary);
+        }
         return ExitCode::SUCCESS;
     }
 
