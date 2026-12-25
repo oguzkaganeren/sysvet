@@ -41,7 +41,7 @@ pub fn render_header(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl In
         .rounded_xl()
         .bg(hero_gradient(status_color, p))
         .border_1()
-        .border_color(status_color.opacity(0.35))
+        .border_color(status_color.opacity(0.24))
         .child(
             h_flex()
                 .w_full()

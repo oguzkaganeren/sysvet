@@ -369,7 +369,7 @@ fn render_check_card(
         .bg(card_gradient(accent, is_problem, p))
         .border_1()
         .border_color(if is_problem {
-            accent.opacity(0.35)
+            accent.opacity(0.24)
         } else {
             p.border
         })

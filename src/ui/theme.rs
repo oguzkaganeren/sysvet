@@ -82,25 +82,25 @@ pub fn category_icon(category: Category) -> IconName {
 pub fn hero_gradient(status_color: Hsla, p: Palette) -> Background {
     linear_gradient(
         135.0,
-        linear_color_stop(status_color.opacity(0.18), 0.0),
-        linear_color_stop(p.surface, 0.68),
+        linear_color_stop(status_color.opacity(0.08), 0.0),
+        linear_color_stop(p.surface, 0.48),
     )
 }
 
 pub fn titlebar_gradient(p: Palette) -> Background {
     linear_gradient(
         90.0,
-        linear_color_stop(p.accent.opacity(0.14), 0.0),
-        linear_color_stop(p.canvas, 0.55),
+        linear_color_stop(p.accent.opacity(0.07), 0.0),
+        linear_color_stop(p.canvas, 0.45),
     )
 }
 
 pub fn card_gradient(accent: Hsla, highlight: bool, p: Palette) -> Background {
     if highlight {
         linear_gradient(
-            120.0,
-            linear_color_stop(accent.opacity(0.10), 0.0),
-            linear_color_stop(p.surface, 0.45),
+            125.0,
+            linear_color_stop(accent.opacity(0.045), 0.0),
+            linear_color_stop(p.surface, 0.34),
         )
     } else {
         linear_gradient(
