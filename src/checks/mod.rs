@@ -141,12 +141,15 @@ pub fn run_all_checks() -> DiagnosticReport {
             .then_with(|| a.id.cmp(&b.id))
     });
 
-    DiagnosticReport {
+    let mut report = DiagnosticReport {
         timestamp: Utc::now().to_rfc3339(),
         system,
         checks,
+        boot_diff: None,
         duration_ms: started.elapsed().as_millis() as u64,
-    }
+    };
+    report.boot_diff = crate::snapshot::record_and_diff(&report);
+    report
 }
 
 #[cfg(test)]

@@ -38,6 +38,19 @@ fn print_human_report(report: &DiagnosticReport) {
         "Summary: {} fail, {} warn, {} info, {} pass",
         counts.fail, counts.warn, counts.info, counts.pass
     );
+
+    if let Some(diff) = &report.boot_diff
+        && diff.has_any_changes()
+    {
+        let lines = diff.summary_lines();
+        if !lines.is_empty() {
+            println!();
+            println!("Changes since previous boot:");
+            for line in lines {
+                println!("  * {line}");
+            }
+        }
+    }
     println!();
 
     for check in &report.checks {

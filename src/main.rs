@@ -1,9 +1,14 @@
+mod autostart;
 mod checks;
 mod cli;
 mod model;
+mod settings;
+mod snapshot;
 
 use std::env;
 use std::process::ExitCode;
+
+use settings::AppSettings;
 
 fn print_usage() {
     println!("sysvet — Linux system health & post-update diagnostics");
@@ -11,6 +16,9 @@ fn print_usage() {
     println!("Usage:");
     println!("  sysvet --check           Run diagnostics and print a terminal summary");
     println!("  sysvet --check --json    Run diagnostics and output JSON");
+    println!("  sysvet --check --notify  Run silently and send a desktop notification on issues");
+    println!("  sysvet --enable-autostart   Enable post-boot health check on login");
+    println!("  sysvet --disable-autostart  Disable post-boot health check on login");
     println!("  sysvet --help            Show this help message");
 }
 
@@ -22,11 +30,39 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
 
+    if args.iter().any(|a| a == "--enable-autostart") {
+        let mut cfg = AppSettings::load();
+        cfg.check_on_login = true;
+        if let Err(err) = autostart::set_autostart_enabled(true).and_then(|()| cfg.save()) {
+            eprintln!("Failed to enable autostart: {err}");
+            return ExitCode::from(2);
+        }
+        println!("Enabled post-boot health check on login.");
+        return ExitCode::SUCCESS;
+    }
+
+    if args.iter().any(|a| a == "--disable-autostart") {
+        let mut cfg = AppSettings::load();
+        cfg.check_on_login = false;
+        if let Err(err) = autostart::set_autostart_enabled(false).and_then(|()| cfg.save()) {
+            eprintln!("Failed to disable autostart: {err}");
+            return ExitCode::from(2);
+        }
+        println!("Disabled post-boot health check on login.");
+        return ExitCode::SUCCESS;
+    }
+
     let json = args.iter().any(|a| a == "--json");
+    let notify = args.iter().any(|a| a == "--notify");
     let check_mode = args.iter().any(|a| a == "--check") || args.is_empty();
 
     if check_mode {
         let report = checks::run_all_checks();
+        if notify {
+            let cfg = AppSettings::load();
+            autostart::maybe_notify(&report, &cfg);
+            return ExitCode::SUCCESS;
+        }
         return cli::print_report(&report, json);
     }
 

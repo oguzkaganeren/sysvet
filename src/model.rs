@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use crate::snapshot::BootDiff;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Severity {
@@ -114,6 +116,8 @@ pub struct DiagnosticReport {
     pub timestamp: String,
     pub system: SystemInfo,
     pub checks: Vec<CheckResult>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub boot_diff: Option<BootDiff>,
     pub duration_ms: u64,
 }
 
@@ -172,6 +176,7 @@ mod tests {
                 CheckResult::new("b", Category::Storage, Severity::Warn, "B", "warn"),
                 CheckResult::new("c", Category::Packages, Severity::Info, "C", "info"),
             ],
+            boot_diff: None,
             duration_ms: 42,
         };
 
