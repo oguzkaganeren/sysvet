@@ -7,7 +7,7 @@ use gpui_kit::{
 use crate::i18n;
 use crate::model::{Category, CheckResult, Severity};
 use crate::ui::cards::render_check_card;
-use crate::ui::theme::{card_gradient, category_icon, palette};
+use crate::ui::theme::{category_icon, palette, score_color};
 use crate::ui::{ActiveTab, SysvetView};
 
 pub fn render_overview(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoElement {
@@ -18,6 +18,74 @@ pub fn render_overview(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl 
         .report
         .as_ref()
         .is_some_and(|r| r.system.is_arch_based);
+
+    let (fail, warn, pass) = view.active_severity_counts();
+    let score = view
+        .report
+        .as_ref()
+        .map(|r| r.health_score(&view.settings.ignored_checks))
+        .unwrap_or(100);
+    let sc_color = score_color(score, p);
+
+    let kpi_strip = h_flex()
+        .w_full()
+        .flex_wrap()
+        .gap_2p5()
+        .child(
+            v_flex()
+                .w(px(170.))
+                .flex_grow(1.0)
+                .p_3()
+                .gap_1p5()
+                .rounded_lg()
+                .bg(p.surface)
+                .border_1()
+                .border_color(p.border)
+                .child(
+                    div()
+                        .text_xs()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(p.text_dim)
+                        .child(if fail > 0 {
+                            s.status_issues
+                        } else if warn > 0 {
+                            s.status_attention
+                        } else {
+                            s.status_healthy
+                        }),
+                )
+                .child(
+                    h_flex()
+                        .items_baseline()
+                        .gap_1()
+                        .child(
+                            div()
+                                .text_xl()
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(sc_color)
+                                .child(format!("{score}")),
+                        )
+                        .child(div().text_xs().text_color(p.text_dim).child("/ 100")),
+                )
+                .child(
+                    div()
+                        .w_full()
+                        .h(px(4.))
+                        .rounded_full()
+                        .bg(p.border)
+                        .overflow_hidden()
+                        .child(
+                            div()
+                                .h_full()
+                                .w(relative((score as f32) / 100.0))
+                                .rounded_full()
+                                .bg(sc_color),
+                        ),
+                ),
+        )
+        .child(kpi_card(s.fail_short, fail, if fail > 0 { p.fail } else { p.text_muted }, p))
+        .child(kpi_card(s.warn_short, warn, if warn > 0 { p.warn } else { p.text_muted }, p))
+        .child(kpi_card(s.pass_short, pass, p.pass, p));
 
     let mut categories = vec![
         Category::BootAndKernel,
@@ -34,7 +102,7 @@ pub fn render_overview(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl 
     let category_grid = h_flex()
         .w_full()
         .flex_wrap()
-        .gap_2p5()
+        .gap_2()
         .children(categories.into_iter().enumerate().map(|(idx, cat)| {
             let (fails, warns, total) = view.category_stats(cat);
             let accent = if fails > 0 {
@@ -54,18 +122,14 @@ pub fn render_overview(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl 
 
             div()
                 .id(("cat-tile", idx))
-                .w(px(184.))
+                .w(px(176.))
                 .flex_grow(1.0)
                 .cursor_pointer()
-                .rounded_xl()
+                .rounded_lg()
                 .p_3()
-                .bg(card_gradient(accent, fails > 0 || warns > 0, p))
+                .bg(p.surface)
                 .border_1()
-                .border_color(if fails > 0 || warns > 0 {
-                    accent.opacity(0.28)
-                } else {
-                    p.border
-                })
+                .border_color(p.border)
                 .on_click(cx.listener(move |view, _, _, cx| {
                     view.active_tab = ActiveTab::Category(cat);
                     cx.notify();
@@ -86,7 +150,7 @@ pub fn render_overview(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl 
                                         .child(
                                             Icon::new(category_icon(cat))
                                                 .size(px(14.))
-                                                .text_color(accent),
+                                                .text_color(p.text_muted),
                                         )
                                         .child(
                                             div()
@@ -132,6 +196,7 @@ pub fn render_overview(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl 
     let mut content = v_flex()
         .w_full()
         .gap_4()
+        .child(kpi_strip)
         .child(
             v_flex()
                 .w_full()
@@ -150,13 +215,13 @@ pub fn render_overview(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl 
         content = content.child(
             h_flex()
                 .w_full()
-                .p_4()
+                .p_3p5()
                 .gap_3()
                 .items_center()
-                .rounded_xl()
-                .bg(card_gradient(p.pass, true, p))
+                .rounded_lg()
+                .bg(p.surface)
                 .border_1()
-                .border_color(p.pass.opacity(0.28))
+                .border_color(p.border)
                 .child(Icon::new(IconName::Check).size(px(18.)).text_color(p.pass))
                 .child(
                     v_flex()
@@ -191,4 +256,30 @@ pub fn render_overview(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl 
     }
 
     content
+}
+
+fn kpi_card(label: &str, value: usize, value_color: Hsla, p: crate::ui::theme::Palette) -> impl IntoElement {
+    v_flex()
+        .w(px(130.))
+        .flex_grow(1.0)
+        .p_3()
+        .gap_1()
+        .rounded_lg()
+        .bg(p.surface)
+        .border_1()
+        .border_color(p.border)
+        .child(
+            div()
+                .text_xs()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(p.text_dim)
+                .child(label.to_string()),
+        )
+        .child(
+            div()
+                .text_xl()
+                .font_weight(FontWeight::BOLD)
+                .text_color(value_color)
+                .child(format!("{value}")),
+        )
 }

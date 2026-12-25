@@ -1,6 +1,4 @@
-use gpui_kit::{
-    Background, Hsla, assets::IconName, hsla, linear_color_stop, linear_gradient, rgb,
-};
+use gpui_kit::{Hsla, assets::IconName, rgb};
 
 use crate::model::{Category, Severity};
 use crate::settings::ThemePreference;
@@ -8,8 +6,8 @@ use crate::settings::ThemePreference;
 #[derive(Clone, Copy)]
 pub struct Palette {
     pub canvas: Hsla,
+    pub sidebar: Hsla,
     pub surface: Hsla,
-    pub surface_elevated: Hsla,
     pub surface_code: Hsla,
     pub border: Hsla,
     pub border_strong: Hsla,
@@ -26,15 +24,15 @@ pub struct Palette {
 pub fn palette(theme: ThemePreference) -> Palette {
     match theme {
         ThemePreference::Dark => Palette {
-            canvas: rgb(0x0b0e14).into(),
-            surface: rgb(0x121722).into(),
-            surface_elevated: rgb(0x181f2e).into(),
-            surface_code: rgb(0x090c12).into(),
-            border: hsla(0.0, 0.0, 1.0, 0.08),
-            border_strong: hsla(0.0, 0.0, 1.0, 0.16),
-            text: rgb(0xf1f5f9).into(),
-            text_muted: rgb(0x94a3b8).into(),
-            text_dim: rgb(0x64748b).into(),
+            canvas: rgb(0x09090b).into(),
+            sidebar: rgb(0x0e0e11).into(),
+            surface: rgb(0x141418).into(),
+            surface_code: rgb(0x0c0c0f).into(),
+            border: rgb(0x23232a).into(),
+            border_strong: rgb(0x32323c).into(),
+            text: rgb(0xfafafa).into(),
+            text_muted: rgb(0xa1a1aa).into(),
+            text_dim: rgb(0x71717a).into(),
             accent: rgb(0x38bdf8).into(),
             pass: rgb(0x22c55e).into(),
             info: rgb(0x60a5fa).into(),
@@ -42,11 +40,11 @@ pub fn palette(theme: ThemePreference) -> Palette {
             fail: rgb(0xf43f5e).into(),
         },
         ThemePreference::Light => Palette {
-            canvas: rgb(0xf4f6fa).into(),
+            canvas: rgb(0xf8f9fb).into(),
+            sidebar: rgb(0xf1f3f6).into(),
             surface: rgb(0xffffff).into(),
-            surface_elevated: rgb(0xf8fafc).into(),
             surface_code: rgb(0xf1f5f9).into(),
-            border: rgb(0xe2e8f0).into(),
+            border: rgb(0xe4e7ec).into(),
             border_strong: rgb(0xcbd5e1).into(),
             text: rgb(0x0f172a).into(),
             text_muted: rgb(0x475569).into(),
@@ -69,6 +67,16 @@ pub fn severity_color(p: Palette, severity: Severity) -> Hsla {
     }
 }
 
+pub fn score_color(score: u8, p: Palette) -> Hsla {
+    if score >= 85 {
+        p.pass
+    } else if score >= 60 {
+        p.warn
+    } else {
+        p.fail
+    }
+}
+
 pub fn category_icon(category: Category) -> IconName {
     match category {
         Category::BootAndKernel => IconName::Cpu,
@@ -79,53 +87,6 @@ pub fn category_icon(category: Category) -> IconName {
         Category::SystemHygiene => IconName::Sparkles,
         Category::Packages => IconName::Activity,
     }
-}
-
-pub fn hero_gradient(status_color: Hsla, p: Palette) -> Background {
-    linear_gradient(
-        135.0,
-        linear_color_stop(status_color.opacity(0.08), 0.0),
-        linear_color_stop(p.surface, 0.48),
-    )
-}
-
-pub fn titlebar_gradient(p: Palette) -> Background {
-    linear_gradient(
-        90.0,
-        linear_color_stop(p.accent.opacity(0.07), 0.0),
-        linear_color_stop(p.canvas, 0.45),
-    )
-}
-
-pub fn card_gradient(accent: Hsla, highlight: bool, p: Palette) -> Background {
-    if highlight {
-        linear_gradient(
-            125.0,
-            linear_color_stop(accent.opacity(0.045), 0.0),
-            linear_color_stop(p.surface, 0.34),
-        )
-    } else {
-        linear_gradient(
-            180.0,
-            linear_color_stop(p.surface_elevated, 0.0),
-            linear_color_stop(p.surface, 1.0),
-        )
-    }
-}
-
-pub fn score_bar_gradient(score: u8, p: Palette) -> Background {
-    let (start, end) = if score >= 85 {
-        (p.pass, p.accent)
-    } else if score >= 60 {
-        (p.warn, rgb(0xfbbf24).into())
-    } else {
-        (p.fail, p.warn)
-    };
-    linear_gradient(
-        90.0,
-        linear_color_stop(start, 0.0),
-        linear_color_stop(end, 1.0),
-    )
 }
 
 pub fn format_uptime(secs: u64) -> String {

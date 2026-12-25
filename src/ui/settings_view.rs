@@ -14,7 +14,7 @@ use gpui_kit::{
 use crate::i18n;
 use crate::settings::{Language, NotifyLevel, ThemePreference};
 use crate::ui::SysvetView;
-use crate::ui::theme::{card_gradient, palette};
+use crate::ui::theme::palette;
 
 pub fn render_settings(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoElement {
     let p = palette(view.settings.theme);
@@ -38,8 +38,8 @@ pub fn render_settings(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl 
                 .w_full()
                 .p_4()
                 .gap_4()
-                .rounded_xl()
-                .bg(card_gradient(p.accent, false, p))
+                .rounded_lg()
+                .bg(p.surface)
                 .border_1()
                 .border_color(p.border)
                 .child(
@@ -250,8 +250,8 @@ pub fn render_settings(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl 
                 .w_full()
                 .p_4()
                 .gap_2p5()
-                .rounded_xl()
-                .bg(card_gradient(p.accent, false, p))
+                .rounded_lg()
+                .bg(p.surface)
                 .border_1()
                 .border_color(p.border)
                 .child(

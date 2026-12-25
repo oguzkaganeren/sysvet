@@ -2,7 +2,6 @@ use crate::model::{Category, Severity};
 use crate::settings::{Language, NotifyLevel};
 
 pub struct Strings {
-    pub app_subtitle: &'static str,
     pub rescan: &'static str,
     pub scanning: &'static str,
     pub scanning_hint: &'static str,
@@ -63,7 +62,6 @@ pub struct Strings {
 }
 
 const EN: Strings = Strings {
-    app_subtitle: "System Health & Post-Update Diagnostics",
     rescan: "Re-scan",
     scanning: "Scanning...",
     scanning_hint: "Running kernel, driver, storage, and system hygiene checks...",
@@ -124,7 +122,6 @@ const EN: Strings = Strings {
 };
 
 const TR: Strings = Strings {
-    app_subtitle: "Sistem Sağlığı ve Güncelleme Sonrası Tanı",
     rescan: "Yeniden Tara",
     scanning: "Taranıyor...",
     scanning_hint: "Çekirdek, sürücü, depolama ve sistem hijyeni kontrolleri çalışıyor...",

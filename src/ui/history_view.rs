@@ -6,7 +6,7 @@ use gpui_kit::{
 
 use crate::i18n;
 use crate::ui::SysvetView;
-use crate::ui::theme::{card_gradient, palette, score_bar_gradient};
+use crate::ui::theme::{palette, score_color};
 
 pub fn render_history(view: &SysvetView) -> impl IntoElement {
     let p = palette(view.settings.theme);
@@ -161,7 +161,7 @@ pub fn render_history(view: &SysvetView) -> impl IntoElement {
                                     .h_full()
                                     .w(relative((snap.health_score as f32) / 100.0))
                                     .rounded_full()
-                                    .bg(score_bar_gradient(snap.health_score, p)),
+                                    .bg(score_color(snap.health_score, p)),
                             ),
                     )
                     .child(
@@ -185,16 +185,16 @@ pub fn render_history(view: &SysvetView) -> impl IntoElement {
         container = container.child(
             h_flex()
                 .w_full()
-                .rounded_xl()
+                .rounded_lg()
                 .overflow_hidden()
-                .bg(card_gradient(accent, is_current, p))
+                .bg(p.surface)
                 .border_1()
                 .border_color(if is_current {
                     p.accent.opacity(0.4)
                 } else {
                     p.border
                 })
-                .child(div().w(px(4.)).h_full().bg(accent))
+                .child(div().w(px(3.)).h_full().bg(accent))
                 .child(card_body),
         );
     }

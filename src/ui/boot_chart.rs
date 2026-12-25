@@ -7,7 +7,7 @@ use gpui_kit::{
 use crate::i18n;
 use crate::model::BootUnitTiming;
 use crate::ui::SysvetView;
-use crate::ui::theme::{card_gradient, palette};
+use crate::ui::theme::palette;
 
 pub fn render_boot_chart(view: &SysvetView) -> Option<AnyElement> {
     let units = &view.report.as_ref()?.slowest_boot_units;
@@ -23,8 +23,8 @@ pub fn render_boot_chart(view: &SysvetView) -> Option<AnyElement> {
         .w_full()
         .p_3()
         .gap_2p5()
-        .rounded_xl()
-        .bg(card_gradient(p.accent, false, p))
+        .rounded_lg()
+        .bg(p.surface)
         .border_1()
         .border_color(p.border)
         .child(
@@ -74,19 +74,13 @@ fn render_bar_row(
     p: crate::ui::theme::Palette,
 ) -> impl IntoElement {
     let ratio = (item.duration_ms as f32 / max_ms as f32).clamp(0.03, 1.0);
-    let (bar_start, bar_end, label_color) = if item.duration_ms >= 5000 {
-        (p.fail, p.warn, p.fail)
+    let (bar_color, label_color) = if item.duration_ms >= 5000 {
+        (p.fail, p.fail)
     } else if item.duration_ms >= 1500 {
-        (p.warn, rgb(0xfbbf24).into(), p.warn)
+        (p.warn, p.warn)
     } else {
-        (p.accent, p.pass, p.text_muted)
+        (p.accent, p.text_muted)
     };
-
-    let bar_bg = linear_gradient(
-        90.0,
-        linear_color_stop(bar_start, 0.0),
-        linear_color_stop(bar_end, 1.0),
-    );
 
     v_flex()
         .w_full()
@@ -114,13 +108,13 @@ fn render_bar_row(
         .child(
             div()
                 .w_full()
-                .h(px(7.))
+                .h(px(6.))
                 .rounded_full()
                 .bg(p.surface_code)
                 .border_1()
                 .border_color(p.border)
                 .overflow_hidden()
-                .child(div().h_full().w(relative(ratio)).rounded_full().bg(bar_bg)),
+                .child(div().h_full().w(relative(ratio)).rounded_full().bg(bar_color)),
         )
 }
 

@@ -14,7 +14,7 @@ use gpui_kit::{
 
 use crate::i18n;
 use crate::model::{CheckResult, Severity};
-use crate::ui::theme::{card_gradient, palette, severity_color};
+use crate::ui::theme::{palette, severity_color};
 use crate::ui::{ActiveTab, SeverityFilter, SysvetView};
 
 pub fn render_checks_section(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoElement {
@@ -164,7 +164,6 @@ pub fn render_check_card(
     let accent = severity_color(p, check.severity);
     let ignored = view.settings.is_ignored(&check.id);
     let expanded = view.expanded_cards.contains(&check.id);
-    let is_problem = check.severity >= Severity::Warn && !ignored;
     let has_expandable = check.fix_hint.is_some() || check.details.is_some();
 
     let check_id_row = check.id.clone();
@@ -370,18 +369,14 @@ pub fn render_check_card(
 
     h_flex()
         .w_full()
-        .rounded_xl()
+        .rounded_lg()
         .overflow_hidden()
-        .bg(card_gradient(accent, is_problem, p))
+        .bg(p.surface)
         .border_1()
-        .border_color(if is_problem {
-            accent.opacity(0.24)
-        } else {
-            p.border
-        })
+        .border_color(p.border)
         .child(
             div()
-                .w(px(3.5))
+                .w(px(3.))
                 .h_full()
                 .bg(if ignored { p.border_strong } else { accent }),
         )

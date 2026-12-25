@@ -11,7 +11,7 @@ use std::collections::HashSet;
 use gpui_kit::{
     assets::IconName,
     component::{
-        Icon, TitleBar, WindowExt as _, h_flex,
+        Icon, WindowExt as _, h_flex,
         input::{InputEvent, InputState},
         notification::Notification,
         scroll::ScrollableElement as _,
@@ -31,7 +31,7 @@ use crate::settings::{AppSettings, Language, NotifyLevel, ThemePreference};
 use crate::smart;
 use crate::snapshot::{self, BootSnapshot};
 use crate::terminal;
-use crate::ui::theme::{category_icon, palette, titlebar_gradient};
+use crate::ui::theme::{category_icon, palette};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActiveTab {
@@ -59,12 +59,12 @@ pub fn run_gui(initial_tab: ActiveTab) {
             };
             gpui_kit::component::Theme::change(mode, None, cx);
 
-            let bounds = Bounds::centered(None, size(px(1060.), px(720.)), cx);
+            let bounds = Bounds::centered(None, size(px(1080.), px(720.)), cx);
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
-                window_min_size: Some(size(px(720.), px(520.))),
+                window_min_size: Some(size(px(740.), px(520.))),
                 app_id: Some("sysvet".to_string()),
-                ..TitleBar::window_options()
+                ..Default::default()
             };
 
             let task = gpui_kit::open_window(options, cx, move |window, cx| {
@@ -365,12 +365,12 @@ impl SysvetView {
         }
 
         v_flex()
-            .w(px(204.))
+            .w(px(212.))
             .flex_shrink_0()
             .h_full()
             .p_3()
             .gap_3()
-            .bg(p.surface)
+            .bg(p.sidebar)
             .border_r_1()
             .border_color(p.border)
             .justify_between()
@@ -378,6 +378,46 @@ impl SysvetView {
                 v_flex()
                     .w_full()
                     .gap_1()
+                    .child(
+                        h_flex()
+                            .w_full()
+                            .px_2()
+                            .pb_2p5()
+                            .mb_1()
+                            .border_b_1()
+                            .border_color(p.border)
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                h_flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(
+                                        Icon::new(IconName::Activity)
+                                            .size(px(15.))
+                                            .text_color(p.accent),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .font_weight(FontWeight::BOLD)
+                                            .text_color(p.text)
+                                            .child("sysvet"),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .px_1p5()
+                                    .py_0p5()
+                                    .rounded_sm()
+                                    .bg(p.surface)
+                                    .border_1()
+                                    .border_color(p.border)
+                                    .text_xs()
+                                    .text_color(p.text_dim)
+                                    .child(concat!("v", env!("CARGO_PKG_VERSION"))),
+                            ),
+                    )
                     .child(sidebar_nav_item(
                         "nav-overview",
                         s.tab_all,
@@ -610,110 +650,63 @@ impl Render for SysvetView {
         let p = palette(self.settings.theme);
         let s = i18n::tr(self.settings.language);
 
-        v_flex()
+        h_flex()
             .size_full()
             .bg(p.canvas)
             .text_color(p.text)
+            .child(self.render_sidebar(cx))
             .child(
-                div()
-                    .w_full()
-                    .bg(titlebar_gradient(p))
-                    .border_b_1()
-                    .border_color(p.border)
-                    .child(
-                        TitleBar::new().child(
-                            h_flex()
-                                .w_full()
-                                .items_center()
-                                .justify_between()
-                                .px_3()
-                                .child(
-                                    h_flex()
-                                        .items_center()
-                                        .gap_2()
-                                        .child(
-                                            Icon::new(IconName::Activity)
-                                                .size(px(15.))
-                                                .text_color(p.accent),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_sm()
-                                                .font_weight(FontWeight::BOLD)
-                                                .text_color(p.text)
-                                                .child("sysvet"),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_xs()
-                                                .text_color(p.text_muted)
-                                                .child(s.app_subtitle),
-                                        ),
-                                ),
-                        ),
-                    ),
-            )
-            .child(
-                h_flex()
+                v_flex()
                     .flex_1()
-                    .min_h_0()
-                    .w_full()
-                    .child(self.render_sidebar(cx))
+                    .min_w_0()
+                    .h_full()
+                    .p_5()
+                    .gap_4()
+                    .child(header::render_header(self, cx))
                     .child(
-                        v_flex()
+                        div()
+                            .id("main-scroll-content")
                             .flex_1()
-                            .min_w_0()
-                            .h_full()
-                            .p_4()
-                            .gap_3()
-                            .child(header::render_header(self, cx))
-                            .child(
-                                div()
-                                    .id("main-scroll-content")
-                                    .flex_1()
-                                    .min_h_0()
-                                    .overflow_y_scrollbar()
-                                    .pr_1()
-                                    .child(match self.active_tab {
-                                        ActiveTab::Settings => {
-                                            settings_view::render_settings(self, cx)
-                                                .into_any_element()
-                                        }
-                                        ActiveTab::History => {
-                                            history_view::render_history(self).into_any_element()
-                                        }
-                                        _ if self.scanning && self.report.is_none() => v_flex()
-                                            .w_full()
-                                            .py_12()
-                                            .items_center()
-                                            .gap_2()
-                                            .child(
-                                                Icon::new(IconName::RefreshCw)
-                                                    .size(px(24.))
-                                                    .text_color(p.accent),
-                                            )
-                                            .child(
-                                                div()
-                                                    .text_base()
-                                                    .font_weight(FontWeight::MEDIUM)
-                                                    .child(s.scanning),
-                                            )
-                                            .child(
-                                                div()
-                                                    .text_sm()
-                                                    .text_color(p.text_muted)
-                                                    .child(s.scanning_hint),
-                                            )
-                                            .into_any_element(),
-                                        ActiveTab::Overview => {
-                                            overview::render_overview(self, cx).into_any_element()
-                                        }
-                                        ActiveTab::Category(_) => {
-                                            cards::render_checks_section(self, cx)
-                                                .into_any_element()
-                                        }
-                                    }),
-                            ),
+                            .min_h_0()
+                            .overflow_y_scrollbar()
+                            .pr_1()
+                            .child(match self.active_tab {
+                                ActiveTab::Settings => {
+                                    settings_view::render_settings(self, cx).into_any_element()
+                                }
+                                ActiveTab::History => {
+                                    history_view::render_history(self).into_any_element()
+                                }
+                                _ if self.scanning && self.report.is_none() => v_flex()
+                                    .w_full()
+                                    .py_12()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(
+                                        Icon::new(IconName::RefreshCw)
+                                            .size(px(24.))
+                                            .text_color(p.accent),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_base()
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .child(s.scanning),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .text_color(p.text_muted)
+                                            .child(s.scanning_hint),
+                                    )
+                                    .into_any_element(),
+                                ActiveTab::Overview => {
+                                    overview::render_overview(self, cx).into_any_element()
+                                }
+                                ActiveTab::Category(_) => {
+                                    cards::render_checks_section(self, cx).into_any_element()
+                                }
+                            }),
                     ),
             )
     }
