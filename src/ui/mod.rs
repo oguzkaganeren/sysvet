@@ -11,9 +11,7 @@ use std::collections::HashSet;
 use gpui_kit::{
     assets::IconName,
     component::{
-        Icon, Sizable as _, TitleBar, WindowExt as _,
-        button::{Button, ButtonVariants as _},
-        h_flex,
+        Icon, TitleBar, WindowExt as _, h_flex,
         input::{InputEvent, InputState},
         notification::Notification,
         scroll::ScrollableElement as _,
@@ -462,42 +460,83 @@ impl SysvetView {
             .child(
                 v_flex()
                     .w_full()
-                    .pt_2()
+                    .pt_2p5()
                     .border_t_1()
                     .border_color(p.border)
-                    .gap_1()
-                    .child(
-                        Button::new("deep-smart-btn")
-                            .xsmall()
-                            .ghost()
-                            .icon(IconName::Layers)
-                            .label(if self.smart_scanning {
+                    .gap_1p5()
+                    .child(sidebar_tool_tile(
+                        "deep-smart-btn",
+                        if self.smart_scanning {
+                            s.scanning
+                        } else {
+                            s.deep_smart
+                        },
+                        s.deep_smart_desc,
+                        IconName::Layers,
+                        p,
+                        cx.listener(|view, _, _, cx| {
+                            view.trigger_smart_scan(cx);
+                        }),
+                    ))
+                    .when(is_arch, |el| {
+                        el.child(sidebar_tool_tile(
+                            "arch-news-btn",
+                            if self.news_loading {
                                 s.scanning
                             } else {
-                                s.deep_smart
-                            })
-                            .on_click(cx.listener(|view, _, _, cx| {
-                                view.trigger_smart_scan(cx);
-                            })),
-                    )
-                    .when(is_arch, |el| {
-                        el.child(
-                            Button::new("arch-news-btn")
-                                .xsmall()
-                                .ghost()
-                                .icon(IconName::Activity)
-                                .label(if self.news_loading {
-                                    s.scanning
-                                } else {
-                                    s.arch_news
-                                })
-                                .on_click(cx.listener(|view, _, _, cx| {
-                                    view.trigger_arch_news(cx);
-                                })),
-                        )
+                                s.arch_news
+                            },
+                            s.arch_news_desc,
+                            IconName::Activity,
+                            p,
+                            cx.listener(|view, _, _, cx| {
+                                view.trigger_arch_news(cx);
+                            }),
+                        ))
                     }),
             )
     }
+}
+
+fn sidebar_tool_tile(
+    id: impl Into<ElementId>,
+    title: &'static str,
+    subtitle: &'static str,
+    icon: IconName,
+    p: theme::Palette,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    v_flex()
+        .id(id)
+        .w_full()
+        .px_2p5()
+        .py_2()
+        .gap_0p5()
+        .rounded_lg()
+        .cursor_pointer()
+        .bg(p.surface_code.opacity(0.65))
+        .border_1()
+        .border_color(p.border)
+        .on_click(on_click)
+        .child(
+            h_flex()
+                .items_center()
+                .gap_1p5()
+                .child(Icon::new(icon).size(px(13.)).text_color(p.accent))
+                .child(
+                    div()
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(p.text)
+                        .child(title),
+                ),
+        )
+        .child(
+            div()
+                .text_xs()
+                .text_color(p.text_dim)
+                .child(subtitle),
+        )
 }
 
 fn sidebar_nav_item(

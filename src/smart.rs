@@ -99,13 +99,15 @@ pub fn parse_smartctl_json(device: &str, json_str: &str) -> CheckResult {
 
     let mut notes = vec![device.to_string()];
     if let Some(u) = pct_used {
-        notes.push(format!("wear: {u}% used"));
+        notes.push(format!("{u}% lifetime wear used"));
     }
     if let Some(t) = temp {
         notes.push(format!("{t}°C"));
     }
     if media_errors > 0 {
-        notes.push(format!("media_errors: {media_errors}"));
+        notes.push(format!("{media_errors} hardware error(s)"));
+    } else {
+        notes.push("0 hardware errors".to_string());
     }
 
     if !passed || media_errors > 0 {
@@ -113,11 +115,11 @@ pub fn parse_smartctl_json(device: &str, json_str: &str) -> CheckResult {
             format!("storage.smart.{device}"),
             Category::Storage,
             Severity::Fail,
-            format!("SMART health warning on {model}"),
-            notes.join(" | "),
+            format!("Disk hardware fault detected on {model}"),
+            notes.join(" • "),
         )
         .with_fix(
-            "Back up important data immediately and inspect full SMART attributes.",
+            "Back up important data immediately and inspect full disk health diagnostics.",
             Some(format!("sudo smartctl -a {device}")),
         )
     } else if pct_used.is_some_and(|u| u >= 85) {
@@ -125,11 +127,11 @@ pub fn parse_smartctl_json(device: &str, json_str: &str) -> CheckResult {
             format!("storage.smart.{device}"),
             Category::Storage,
             Severity::Warn,
-            format!("High SSD wear on {model}"),
-            notes.join(" | "),
+            format!("High SSD lifetime wear on {model}"),
+            notes.join(" • "),
         )
         .with_fix(
-            "Your SSD has reached high write wear. Keep regular backups.",
+            "Your SSD has used most of its rated write lifespan. Keep regular backups.",
             Some(format!("sudo smartctl -a {device}")),
         )
     } else {
@@ -137,8 +139,8 @@ pub fn parse_smartctl_json(device: &str, json_str: &str) -> CheckResult {
             format!("storage.smart.{device}"),
             Category::Storage,
             Severity::Pass,
-            format!("SMART healthy: {model}"),
-            notes.join(" | "),
+            format!("Disk hardware healthy: {model}"),
+            notes.join(" • "),
         )
     }
 }
@@ -161,6 +163,6 @@ mod tests {
         let res = parse_smartctl_json("/dev/nvme0n1", sample);
         assert_eq!(res.severity, Severity::Pass);
         assert!(res.title.contains("Samsung SSD 990 PRO"));
-        assert!(res.summary.contains("wear: 4% used"));
+        assert!(res.summary.contains("4% lifetime wear used"));
     }
 }
