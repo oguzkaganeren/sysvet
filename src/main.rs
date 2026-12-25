@@ -1,6 +1,8 @@
+mod arch_news;
 mod autostart;
 mod checks;
 mod cli;
+mod custom_checks;
 mod i18n;
 mod model;
 mod report_export;
@@ -87,6 +89,28 @@ fn main() -> ExitCode {
             println!("[{:4}] {} — {}", c.severity.label(), c.title, c.summary);
         }
         return ExitCode::SUCCESS;
+    }
+
+    if args.iter().any(|a| a == "--arch-news") {
+        let c = arch_news::check_arch_news();
+        println!("[{:4}] {} — {}", c.severity.label(), c.title, c.summary);
+        if let Some(d) = c.details {
+            println!("{d}");
+        }
+        return ExitCode::SUCCESS;
+    }
+
+    if args.iter().any(|a| a == "--init-custom-checks") {
+        match custom_checks::init_template() {
+            Ok(p) => {
+                println!("Custom checks file ready at {}", p.display());
+                return ExitCode::SUCCESS;
+            }
+            Err(e) => {
+                eprintln!("Failed to create custom checks template: {e}");
+                return ExitCode::from(2);
+            }
+        }
     }
 
     if args.iter().any(|a| a == "--enable-autostart") {
