@@ -10,6 +10,7 @@ mod settings;
 mod smart;
 mod snapshot;
 mod terminal;
+mod tray;
 mod ui;
 
 use std::env;
@@ -22,7 +23,11 @@ fn print_usage() {
     println!();
     println!("Usage:");
     println!("  sysvet                      Launch the desktop GUI");
-    println!("  sysvet --tab <tab>          Launch GUI on a specific tab (overview, kernel, drivers, storage, hygiene, packages, history, settings)");
+    println!("  sysvet --tab <tab>          Launch GUI on a specific tab (overview, kernel, drivers, performance, storage, security, hygiene, packages, history, settings)");
+    println!("  sysvet --tray               Run as a background system tray status icon");
+    println!("  sysvet --smart              Run privileged NVMe/SATA SMART disk scan");
+    println!("  sysvet --arch-news          Check Arch Linux news for manual-intervention notices");
+    println!("  sysvet --init-custom-checks Create ~/.config/sysvet/custom_checks.json starter");
     println!("  sysvet --check              Run diagnostics and print a terminal summary");
     println!("  sysvet --check --json       Run diagnostics and output JSON");
     println!("  sysvet --check --markdown   Run diagnostics and output a privacy-safe Markdown report");
@@ -80,6 +85,11 @@ fn main() -> ExitCode {
 
     if args.iter().any(|a| a == "-h" || a == "--help") {
         print_usage();
+        return ExitCode::SUCCESS;
+    }
+
+    if args.iter().any(|a| a == "--tray") {
+        tray::run_tray_mode();
         return ExitCode::SUCCESS;
     }
 

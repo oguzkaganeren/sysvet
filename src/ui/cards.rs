@@ -15,12 +15,88 @@ use gpui_kit::{
 use crate::i18n;
 use crate::model::{CheckResult, Severity};
 use crate::ui::theme::{card_gradient, category_icon, palette, severity_color};
-use crate::ui::{ActiveTab, SeverityFilter, SysvetView};
+use crate::ui::{ActiveTab, ScanProfile, SeverityFilter, SysvetView};
 
 pub fn render_checks_section(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoElement {
     let p = palette(view.settings.theme);
     let lang = view.settings.language;
     let s = i18n::tr(lang);
+    let is_arch = view
+        .report
+        .as_ref()
+        .is_some_and(|r| r.system.is_arch_based);
+
+    let profile_row = h_flex()
+        .w_full()
+        .flex_wrap()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .child(
+            h_flex()
+                .flex_wrap()
+                .items_center()
+                .gap_1()
+                .children(
+                    [
+                        (ScanProfile::All, s.profile_all),
+                        (ScanProfile::PostUpdate, s.profile_post_update),
+                        (ScanProfile::Newcomer, s.profile_newcomer),
+                        (ScanProfile::Gaming, s.profile_gaming),
+                        (ScanProfile::Security, s.profile_security),
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    .map(|(idx, (prof, label))| {
+                        let btn = Button::new(("profile-btn", idx)).xsmall().label(label);
+                        let btn = if view.profile == prof {
+                            btn.primary()
+                        } else {
+                            btn.ghost()
+                        };
+                        btn.on_click(cx.listener(move |view, _, _, cx| {
+                            view.profile = prof;
+                            view.active_tab = ActiveTab::Overview;
+                            cx.notify();
+                        }))
+                    }),
+                ),
+        )
+        .child(
+            h_flex()
+                .items_center()
+                .gap_1p5()
+                .child(
+                    Button::new("deep-smart-btn")
+                        .xsmall()
+                        .ghost()
+                        .icon(IconName::Layers)
+                        .label(if view.smart_scanning {
+                            s.scanning
+                        } else {
+                            s.deep_smart
+                        })
+                        .on_click(cx.listener(|view, _, _, cx| {
+                            view.trigger_smart_scan(cx);
+                        })),
+                )
+                .when(is_arch, |el| {
+                    el.child(
+                        Button::new("arch-news-btn")
+                            .xsmall()
+                            .ghost()
+                            .icon(IconName::Activity)
+                            .label(if view.news_loading {
+                                s.scanning
+                            } else {
+                                s.arch_news
+                            })
+                            .on_click(cx.listener(|view, _, _, cx| {
+                                view.trigger_arch_news(cx);
+                            })),
+                    )
+                }),
+        );
 
     let toolbar = h_flex()
         .w_full()
@@ -99,7 +175,7 @@ pub fn render_checks_section(view: &SysvetView, cx: &mut Context<SysvetView>) ->
                 .iter()
                 .filter(|c| match view.active_tab {
                     ActiveTab::Category(cat) => c.category == cat,
-                    _ => true,
+                    _ => view.profile.matches(c.category),
                 })
                 .filter(|c| match view.filter {
                     SeverityFilter::All => true,
@@ -121,7 +197,11 @@ pub fn render_checks_section(view: &SysvetView, cx: &mut Context<SysvetView>) ->
         })
         .unwrap_or_default();
 
-    let mut list = v_flex().w_full().gap_2p5().child(toolbar);
+    let mut list = v_flex()
+        .w_full()
+        .gap_2p5()
+        .child(profile_row)
+        .child(toolbar);
 
     if checks.is_empty() {
         list = list.child(
@@ -212,7 +292,12 @@ fn render_check_card(
                                 .text_sm()
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(if ignored { p.text_dim } else { p.text })
-                                .child(check.title.clone()),
+                                .child(i18n::localize_check_title(
+                                    lang,
+                                    &check.id,
+                                    check.severity,
+                                    &check.title,
+                                )),
                         ),
                 )
                 .child(

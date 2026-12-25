@@ -20,12 +20,14 @@ use gpui_kit::{
     *,
 };
 
+use crate::arch_news;
 use crate::autostart;
 use crate::checks;
 use crate::i18n;
 use crate::model::{Category, DiagnosticReport, Severity};
 use crate::report_export;
 use crate::settings::{AppSettings, Language, NotifyLevel, ThemePreference};
+use crate::smart;
 use crate::snapshot::{self, BootSnapshot};
 use crate::terminal;
 use crate::ui::theme::{category_icon, palette, titlebar_gradient};
@@ -36,6 +38,36 @@ pub enum ActiveTab {
     Category(Category),
     History,
     Settings,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScanProfile {
+    All,
+    PostUpdate,
+    Newcomer,
+    Gaming,
+    Security,
+}
+
+impl ScanProfile {
+    pub fn matches(self, category: Category) -> bool {
+        match self {
+            ScanProfile::All => true,
+            ScanProfile::PostUpdate => matches!(
+                category,
+                Category::BootAndKernel | Category::DriversAndHardware | Category::Packages
+            ),
+            ScanProfile::Newcomer => matches!(
+                category,
+                Category::SystemHygiene | Category::Storage | Category::DriversAndHardware
+            ),
+            ScanProfile::Gaming => matches!(
+                category,
+                Category::Performance | Category::DriversAndHardware
+            ),
+            ScanProfile::Security => matches!(category, Category::Security | Category::SystemHygiene),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,8 +112,11 @@ pub struct SysvetView {
     pub report: Option<DiagnosticReport>,
     pub history: Vec<BootSnapshot>,
     pub scanning: bool,
+    pub smart_scanning: bool,
+    pub news_loading: bool,
     pub settings: AppSettings,
     pub active_tab: ActiveTab,
+    pub profile: ScanProfile,
     pub filter: SeverityFilter,
     pub search_input: Entity<InputState>,
     pub search_query: String,
@@ -110,8 +145,11 @@ impl SysvetView {
             report: None,
             history: snapshot::load_history(),
             scanning: false,
+            smart_scanning: false,
+            news_loading: false,
             settings,
             active_tab: initial_tab,
+            profile: ScanProfile::All,
             filter: SeverityFilter::All,
             search_input,
             search_query: String::new(),
@@ -121,6 +159,60 @@ impl SysvetView {
         };
         view.trigger_scan(cx);
         view
+    }
+
+    pub fn trigger_smart_scan(&mut self, cx: &mut Context<Self>) {
+        if self.smart_scanning {
+            return;
+        }
+        self.smart_scanning = true;
+        cx.notify();
+
+        cx.spawn(async move |this, cx| {
+            let smart_results = cx
+                .background_executor()
+                .spawn(async { smart::run_deep_smart_scan() })
+                .await;
+            let _ = this.update(cx, |view, cx| {
+                if let Some(report) = &mut view.report {
+                    report.checks.retain(|c| !c.id.starts_with("storage.smart"));
+                    report.checks.extend(smart_results);
+                    report
+                        .checks
+                        .sort_by(|a, b| b.severity.cmp(&a.severity).then_with(|| a.id.cmp(&b.id)));
+                }
+                view.smart_scanning = false;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub fn trigger_arch_news(&mut self, cx: &mut Context<Self>) {
+        if self.news_loading {
+            return;
+        }
+        self.news_loading = true;
+        cx.notify();
+
+        cx.spawn(async move |this, cx| {
+            let news_result = cx
+                .background_executor()
+                .spawn(async { arch_news::check_arch_news() })
+                .await;
+            let _ = this.update(cx, |view, cx| {
+                if let Some(report) = &mut view.report {
+                    report.checks.retain(|c| c.id != "arch.news");
+                    report.checks.push(news_result);
+                    report
+                        .checks
+                        .sort_by(|a, b| b.severity.cmp(&a.severity).then_with(|| a.id.cmp(&b.id)));
+                }
+                view.news_loading = false;
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     pub fn trigger_scan(&mut self, cx: &mut Context<Self>) {
