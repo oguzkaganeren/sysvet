@@ -38,10 +38,10 @@ pub enum SeverityFilter {
     ProblemsOnly,
 }
 
-pub fn run_gui() {
+pub fn run_gui(initial_tab: ActiveTab) {
     gpui_kit::application()
         .with_assets(gpui_kit::assets::AllAssets)
-        .run(|cx: &mut App| {
+        .run(move |cx: &mut App| {
             gpui_kit::init(cx);
             gpui_kit::component::Theme::change(gpui_kit::component::ThemeMode::Dark, None, cx);
 
@@ -53,9 +53,9 @@ pub fn run_gui() {
                 ..TitleBar::window_options()
             };
 
-            let task = gpui_kit::open_window(options, cx, |window, cx| {
+            let task = gpui_kit::open_window(options, cx, move |window, cx| {
                 window.set_window_title("sysvet");
-                cx.new(SysvetView::new)
+                cx.new(|cx| SysvetView::new(initial_tab, cx))
             });
             cx.spawn(async move |cx: &mut AsyncApp| {
                 let _ = task.await;
@@ -76,12 +76,12 @@ pub struct SysvetView {
 }
 
 impl SysvetView {
-    fn new(cx: &mut Context<Self>) -> Self {
+    fn new(initial_tab: ActiveTab, cx: &mut Context<Self>) -> Self {
         let mut view = Self {
             report: None,
             scanning: false,
             settings: AppSettings::load(),
-            active_tab: ActiveTab::Overview,
+            active_tab: initial_tab,
             filter: SeverityFilter::All,
             show_ignored: false,
             expanded_cards: HashSet::new(),

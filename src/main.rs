@@ -17,6 +17,7 @@ fn print_usage() {
     println!();
     println!("Usage:");
     println!("  sysvet                      Launch the desktop GUI");
+    println!("  sysvet --tab <tab>          Launch GUI on a specific tab (overview, kernel, drivers, storage, hygiene, packages, settings)");
     println!("  sysvet --check              Run diagnostics and print a terminal summary");
     println!("  sysvet --check --json       Run diagnostics and output JSON");
     println!("  sysvet --check --notify     Run silently and send a desktop notification on issues");
@@ -25,11 +26,44 @@ fn print_usage() {
     println!("  sysvet --help               Show this help message");
 }
 
+fn parse_tab_arg(args: &[String]) -> Option<ui::ActiveTab> {
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        let val = if let Some(rest) = arg.strip_prefix("--tab=") {
+            Some(rest)
+        } else if arg == "--tab" {
+            iter.next().map(String::as_str)
+        } else {
+            None
+        };
+        if let Some(name) = val {
+            return match name.to_lowercase().as_str() {
+                "overview" | "all" => Some(ui::ActiveTab::Overview),
+                "kernel" | "boot" => Some(ui::ActiveTab::Category(model::Category::BootAndKernel)),
+                "drivers" | "hardware" => {
+                    Some(ui::ActiveTab::Category(model::Category::DriversAndHardware))
+                }
+                "storage" => Some(ui::ActiveTab::Category(model::Category::Storage)),
+                "hygiene" => Some(ui::ActiveTab::Category(model::Category::SystemHygiene)),
+                "packages" => Some(ui::ActiveTab::Category(model::Category::Packages)),
+                "settings" => Some(ui::ActiveTab::Settings),
+                _ => None,
+            };
+        }
+    }
+    None
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
 
     if args.is_empty() {
-        ui::run_gui();
+        ui::run_gui(ui::ActiveTab::Overview);
+        return ExitCode::SUCCESS;
+    }
+
+    if let Some(tab) = parse_tab_arg(&args) {
+        ui::run_gui(tab);
         return ExitCode::SUCCESS;
     }
 

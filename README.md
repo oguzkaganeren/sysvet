@@ -4,6 +4,12 @@
 
 It is designed for rolling-release users (Arch Linux, CachyOS, EndeavourOS, etc.) who want to know immediately after a kernel or system update whether everything booted cleanly, and for Linux newcomers who want a clear check of essential system settings.
 
+## Screenshots
+
+![sysvet Overview](assets/screenshots/overview.png)
+
+![sysvet Settings](assets/screenshots/settings.png)
+
 ## Features
 
 - **Post-Boot Diff & Snapshot Comparison** — Saves a lightweight snapshot per boot and highlights what changed since the previous boot (kernel updates, newly failing checks, resolved issues, boot time regressions, and missing kernel modules).
@@ -20,6 +26,9 @@ It is designed for rolling-release users (Arch Linux, CachyOS, EndeavourOS, etc.
 ```bash
 # Launch the desktop GUI
 sysvet
+
+# Open the GUI directly on a specific tab (overview, kernel, drivers, storage, hygiene, packages, settings)
+sysvet --tab settings
 
 # Run diagnostics in the terminal (exit code: 0 healthy, 1 warnings, 2 errors)
 sysvet --check
