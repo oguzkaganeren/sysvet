@@ -1,6 +1,6 @@
 # Maintainer: Oguz Kagan Eren <oguzkaganeren@gmail.com>
 pkgname=sysvet
-pkgver=0.2.0
+pkgver=0.3.0
 pkgrel=1
 pkgdesc="Linux system health and post-update diagnostic tool with boot diffing and a Rust + gpui-kit desktop interface"
 arch=('x86_64')

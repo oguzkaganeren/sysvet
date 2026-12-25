@@ -12,15 +12,15 @@ It is designed for rolling-release users (Arch Linux, CachyOS, EndeavourOS, etc.
 
 ## Features
 
-- **Post-Boot Diff & Boot History Timeline** — Saves a lightweight snapshot per boot, highlights regressions/changes since the previous boot (kernel updates, newly failing checks, resolved issues, boot time deltas, missing modules), and displays a chronological **History** tab with health scores.
-- **Smart Boot & Kernel Diagnostics** — Detects pending kernel reboots (running vs installed modules), kernel taint flags, missing firmware, failed systemd system/user units, `coredumpctl` application crashes, and smartly triages `journalctl -b -p 0..3` errors (filtering known harmless boot noise so users don't get false alarms).
-- **Drivers, Display & Hardware** — Checks DKMS build status, GPU drivers & `/dev/dri` + Vulkan readiness, Wayland/X11 session & `xdg-desktop-portal`, NVIDIA `nvidia_drm.modeset=1`, VA-API hardware video decoding, PipeWire/WirePlumber audio, Bluetooth, and NetworkManager/DNS.
-- **Storage & Filesystem Health** — Monitors root/home disk usage, `/boot` & `/efi` low-space warnings, unexpected read-only mounts, weekly SSD `fstrim.timer`, and Btrfs device I/O/corruption stats.
-- **System Hygiene & Thermals** — Verifies CPU microcode, swap/zram, NTP clock sync, active firewall (`ufw`/`firewalld`/`nftables`), CPU governor & CachyOS `sched_ext` (`scx`), hardware temperatures (`/sys/class/hwmon`), and laptop battery wear.
-- **Arch & CachyOS Checks (auto-detected)** — Checks stale pacman locks, last `pacman -Syu` upgrade age and updated core packages, unmerged `.pacnew`/`.pacsave` files, orphan packages, and pacman cache size.
-- **One-Click Actions & Privacy-Safe Reports** — Search across all checks and logs, copy a sanitized Markdown support report (`Copy Report` / `--markdown`), or launch fix commands directly in your terminal (`Run`).
-- **Silent Login Check & Notifications** — Optional autostart mode (`sysvet --check --notify`) runs silently on login and sends a desktop notification only when regressions or issues appear.
-- **Dark / Light Theme & Bilingual UI** — Obsidian dark and crisp light themes, English (default) and Turkish (`tr`), persisted in `~/.config/sysvet/config.json`.
+- **Post-Boot Diff & Boot History Timeline** — Saves a lightweight snapshot per boot, compares `journalctl -b 0` against `-b -1` for brand-new boot errors, tracks kernel upgrades/regressions, and visualizes your last 10 boots in the **History** tab.
+- **Smart Boot & Kernel Diagnostics** — Detects pending kernel reboots, kernel taint flags, missing firmware, failed systemd system/user units, `coredumpctl` application crashes, USB port/over-current errors, and filters known harmless boot noise so users don't get false alarms.
+- **Gaming & Performance Readiness** — Checks Steam/Proton kernel limits (`vm.max_map_count`, `nofile`, `ntsync`, `gamemode`, `mangohud`), discrete GPU PCIe lane width (`x16`/`x8` vs bottlenecked `x4`/`x1`), Vulkan ICD conflicts (`radv` vs `amdvlk`), and `zram`/OOM memory tuning.
+- **Drivers, Display & Network** — Checks DKMS status, GPU drivers & `/dev/dri` + Vulkan, Wayland/X11 & `xdg-desktop-portal`, NVIDIA `nvidia_drm.modeset=1`, VA-API hardware video decode, PipeWire/WirePlumber audio, Bluetooth, DNS lookup latency, IPv4/IPv6, and active VPN interfaces.
+- **Storage, Snapshots & Deep SMART** — Monitors root/home and `/boot`/`/efi` space, read-only mounts, SSD `fstrim.timer`, Btrfs `device stats`, rollback snapshot tooling (Snapper/Timeshift/Limine), reclaimable log/cache bloat, and on-demand privileged NVMe/SATA **Deep SMART** scans (`pkexec smartctl`).
+- **Security Audit & System Hygiene** — Audits externally exposed listening ports (`ss`), SSH & `~/.ssh` permissions, Secure Boot & LUKS status, CPU microcode, swap/zram, NTP sync, firewall, hardware temperatures (`/sys/class/hwmon`), and laptop battery wear.
+- **Arch & CachyOS + Custom Checks** — Checks stale pacman locks, last `pacman -Syu` upgrade age and updated core packages, `.pacnew`/`.pacsave` merges, orphans, pacman cache, on-demand **Arch Linux News** RSS manual-intervention checks, and user-defined checks in `~/.config/sysvet/custom_checks.json`.
+- **Scan Profiles, Quick Actions & System Tray** — One-click **Post-Update / Newcomer / Gaming / Security** profiles, live search, privacy-safe **Copy Report** (`--markdown`), **Run** fix commands directly in your terminal, silent login notifications (`--check --notify`), and a lightweight **System Tray** mode (`--tray`).
+- **Dark / Light Theme & Bilingual UI** — Obsidian dark and crisp light themes, English (default) and full Turkish (`tr`) localization.
 
 ## Usage
 
@@ -28,21 +28,25 @@ It is designed for rolling-release users (Arch Linux, CachyOS, EndeavourOS, etc.
 # Launch the desktop GUI
 sysvet
 
-# Open the GUI directly on a specific tab
-# (overview, kernel, drivers, storage, hygiene, packages, history, settings)
-sysvet --tab history
+# Open directly on a specific tab
+# (overview, kernel, drivers, performance, storage, security, hygiene, packages, history, settings)
+sysvet --tab performance
+
+# Run as a lightweight background system tray icon
+sysvet --tray
 
 # Run diagnostics in the terminal (exit code: 0 healthy, 1 warnings, 2 errors)
 sysvet --check
-
-# Output structured JSON or a privacy-safe Markdown support report
 sysvet --check --json
 sysvet --check --markdown
 
-# Silent post-boot check with desktop notifications on regressions/issues
-sysvet --check --notify
+# On-demand deep checks & custom checks template
+sysvet --smart
+sysvet --arch-news
+sysvet --init-custom-checks
 
-# Toggle login autostart (~/.config/autostart/sysvet-check.desktop)
+# Silent post-boot check with desktop notifications & login autostart
+sysvet --check --notify
 sysvet --enable-autostart
 sysvet --disable-autostart
 ```

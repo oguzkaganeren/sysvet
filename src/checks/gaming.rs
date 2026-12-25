@@ -129,7 +129,8 @@ fn check_gpu_pcie_link() -> CheckResult {
             .map(|s| s.trim().to_string());
 
         if let (Some(cw), Some(mw)) = (cur_w, max_w)
-            && mw >= 4
+            && (4..=32).contains(&mw)
+            && (1..=32).contains(&cw)
         {
             let addr = entry.file_name().to_string_lossy().into_owned();
             let speed_note = match (cur_s, max_s) {

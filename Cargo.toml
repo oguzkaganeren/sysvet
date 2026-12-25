@@ -1,6 +1,6 @@
 [package]
 name = "sysvet"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 authors = ["Oguz Kagan Eren <oguzkaganeren@gmail.com>"]
 description = "Linux system health and post-update diagnostic tool with boot diffing and a Rust + gpui-kit desktop interface"
