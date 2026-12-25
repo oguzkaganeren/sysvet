@@ -14,89 +14,13 @@ use gpui_kit::{
 
 use crate::i18n;
 use crate::model::{CheckResult, Severity};
-use crate::ui::theme::{card_gradient, category_icon, palette, severity_color};
-use crate::ui::{ActiveTab, ScanProfile, SeverityFilter, SysvetView};
+use crate::ui::theme::{card_gradient, palette, severity_color};
+use crate::ui::{ActiveTab, SeverityFilter, SysvetView};
 
 pub fn render_checks_section(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoElement {
     let p = palette(view.settings.theme);
     let lang = view.settings.language;
     let s = i18n::tr(lang);
-    let is_arch = view
-        .report
-        .as_ref()
-        .is_some_and(|r| r.system.is_arch_based);
-
-    let profile_row = h_flex()
-        .w_full()
-        .flex_wrap()
-        .items_center()
-        .justify_between()
-        .gap_2()
-        .child(
-            h_flex()
-                .flex_wrap()
-                .items_center()
-                .gap_1()
-                .children(
-                    [
-                        (ScanProfile::All, s.profile_all),
-                        (ScanProfile::PostUpdate, s.profile_post_update),
-                        (ScanProfile::Newcomer, s.profile_newcomer),
-                        (ScanProfile::Gaming, s.profile_gaming),
-                        (ScanProfile::Security, s.profile_security),
-                    ]
-                    .into_iter()
-                    .enumerate()
-                    .map(|(idx, (prof, label))| {
-                        let btn = Button::new(("profile-btn", idx)).xsmall().label(label);
-                        let btn = if view.profile == prof {
-                            btn.primary()
-                        } else {
-                            btn.ghost()
-                        };
-                        btn.on_click(cx.listener(move |view, _, _, cx| {
-                            view.profile = prof;
-                            view.active_tab = ActiveTab::Overview;
-                            cx.notify();
-                        }))
-                    }),
-                ),
-        )
-        .child(
-            h_flex()
-                .items_center()
-                .gap_1p5()
-                .child(
-                    Button::new("deep-smart-btn")
-                        .xsmall()
-                        .ghost()
-                        .icon(IconName::Layers)
-                        .label(if view.smart_scanning {
-                            s.scanning
-                        } else {
-                            s.deep_smart
-                        })
-                        .on_click(cx.listener(|view, _, _, cx| {
-                            view.trigger_smart_scan(cx);
-                        })),
-                )
-                .when(is_arch, |el| {
-                    el.child(
-                        Button::new("arch-news-btn")
-                            .xsmall()
-                            .ghost()
-                            .icon(IconName::Activity)
-                            .label(if view.news_loading {
-                                s.scanning
-                            } else {
-                                s.arch_news
-                            })
-                            .on_click(cx.listener(|view, _, _, cx| {
-                                view.trigger_arch_news(cx);
-                            })),
-                    )
-                }),
-        );
 
     let toolbar = h_flex()
         .w_full()
@@ -104,7 +28,6 @@ pub fn render_checks_section(view: &SysvetView, cx: &mut Context<SysvetView>) ->
         .items_center()
         .justify_between()
         .gap_2()
-        .pb_2()
         .child(
             h_flex()
                 .flex_wrap()
@@ -147,7 +70,7 @@ pub fn render_checks_section(view: &SysvetView, cx: &mut Context<SysvetView>) ->
                 )
                 .child(
                     div()
-                        .w(px(230.))
+                        .w(px(210.))
                         .child(Input::new(&view.search_input).small()),
                 ),
         )
@@ -175,7 +98,7 @@ pub fn render_checks_section(view: &SysvetView, cx: &mut Context<SysvetView>) ->
                 .iter()
                 .filter(|c| match view.active_tab {
                     ActiveTab::Category(cat) => c.category == cat,
-                    _ => view.profile.matches(c.category),
+                    _ => true,
                 })
                 .filter(|c| match view.filter {
                     SeverityFilter::All => true,
@@ -197,11 +120,7 @@ pub fn render_checks_section(view: &SysvetView, cx: &mut Context<SysvetView>) ->
         })
         .unwrap_or_default();
 
-    let mut list = v_flex()
-        .w_full()
-        .gap_2p5()
-        .child(profile_row)
-        .child(toolbar);
+    let mut list = v_flex().w_full().gap_2p5().child(toolbar);
 
     if view.active_tab == ActiveTab::Category(crate::model::Category::BootAndKernel)
         && let Some(chart) = crate::ui::boot_chart::render_boot_chart(view)
@@ -232,7 +151,7 @@ pub fn render_checks_section(view: &SysvetView, cx: &mut Context<SysvetView>) ->
     list
 }
 
-fn render_check_card(
+pub fn render_check_card(
     view: &SysvetView,
     idx: usize,
     check: &CheckResult,
@@ -246,210 +165,206 @@ fn render_check_card(
     let ignored = view.settings.is_ignored(&check.id);
     let expanded = view.expanded_cards.contains(&check.id);
     let is_problem = check.severity >= Severity::Warn && !ignored;
+    let has_expandable = check.fix_hint.is_some() || check.details.is_some();
 
-    let check_id_expand = check.id.clone();
+    let check_id_row = check.id.clone();
     let check_id_ignore = check.id.clone();
 
     let mut body = v_flex()
         .flex_1()
         .min_w_0()
-        .p_3()
-        .gap_2()
+        .p_2p5()
+        .gap_1p5()
         .child(
             h_flex()
+                .id(("card-header", idx))
                 .w_full()
-                .flex_wrap()
+                .cursor_pointer()
                 .items_center()
                 .justify_between()
                 .gap_2()
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    view.toggle_expanded(&check_id_row, cx);
+                }))
                 .child(
-                    h_flex()
-                        .flex_wrap()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            div()
-                                .px_2()
-                                .py_0p5()
-                                .rounded_md()
-                                .bg(accent.opacity(0.16))
-                                .border_1()
-                                .border_color(accent.opacity(0.4))
-                                .text_color(accent)
-                                .text_xs()
-                                .font_weight(FontWeight::BOLD)
-                                .child(i18n::severity_label(lang, check.severity)),
-                        )
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_0p5()
                         .child(
                             h_flex()
+                                .flex_wrap()
                                 .items_center()
-                                .gap_1()
-                                .text_xs()
-                                .text_color(p.text_dim)
+                                .gap_2()
                                 .child(
-                                    Icon::new(category_icon(check.category))
-                                        .size(px(12.))
-                                        .text_color(p.text_dim),
+                                    div()
+                                        .px_1p5()
+                                        .py_0p5()
+                                        .rounded_sm()
+                                        .bg(accent.opacity(0.14))
+                                        .border_1()
+                                        .border_color(accent.opacity(0.32))
+                                        .text_color(accent)
+                                        .text_xs()
+                                        .font_weight(FontWeight::BOLD)
+                                        .child(i18n::severity_label(lang, check.severity)),
                                 )
-                                .child(i18n::category_label(lang, check.category)),
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(if ignored { p.text_dim } else { p.text })
+                                        .child(i18n::localize_check_title(
+                                            lang,
+                                            &check.id,
+                                            check.severity,
+                                            &check.title,
+                                        )),
+                                ),
                         )
                         .child(
                             div()
-                                .text_sm()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(if ignored { p.text_dim } else { p.text })
-                                .child(i18n::localize_check_title(
-                                    lang,
-                                    &check.id,
-                                    check.severity,
-                                    &check.title,
-                                )),
+                                .text_xs()
+                                .text_color(p.text_muted)
+                                .child(check.summary.clone()),
                         ),
                 )
                 .child(
                     h_flex()
                         .items_center()
                         .gap_1()
-                        .when(check.details.is_some(), |el| {
+                        .when(has_expandable, |el| {
                             el.child(
-                                Button::new(("expand-card", idx))
-                                    .xsmall()
-                                    .ghost()
-                                    .icon(if expanded {
-                                        IconName::ChevronUp
-                                    } else {
-                                        IconName::ChevronDown
-                                    })
-                                    .label(if expanded {
-                                        s.details_hide
-                                    } else {
-                                        s.details_show
-                                    })
-                                    .on_click(cx.listener(move |view, _, _, cx| {
-                                        view.toggle_expanded(&check_id_expand, cx);
-                                    })),
-                            )
-                        })
-                        .child(
-                            Button::new(("ignore-card", idx))
-                                .xsmall()
-                                .ghost()
-                                .label(if ignored {
-                                    s.restore_check
+                                Icon::new(if expanded {
+                                    IconName::ChevronUp
                                 } else {
-                                    s.ignore_check
+                                    IconName::ChevronDown
                                 })
-                                .on_click(cx.listener(move |view, _, _, cx| {
-                                    view.toggle_ignore(&check_id_ignore, cx);
-                                })),
-                        ),
-                ),
-        )
-        .child(
-            div()
-                .text_xs()
-                .text_color(p.text_muted)
-                .child(check.summary.clone()),
-        );
-
-    if let Some(hint) = &check.fix_hint {
-        let cmd_opt = check.fix_command.clone();
-        body = body.child(
-            v_flex()
-                .w_full()
-                .p_2p5()
-                .gap_1p5()
-                .rounded_lg()
-                .bg(p.surface_code)
-                .border_1()
-                .border_color(p.border)
-                .child(div().text_xs().text_color(p.text).child(hint.clone()))
-                .when_some(cmd_opt, |el, cmd| {
-                    let cmd_copy = cmd.clone();
-                    let cmd_run = cmd.clone();
-                    el.child(
-                        h_flex()
-                            .w_full()
-                            .flex_wrap()
-                            .items_center()
-                            .justify_between()
-                            .gap_2()
-                            .pt_1()
-                            .border_t_1()
-                            .border_color(p.border)
-                            .child(
-                                h_flex()
-                                    .items_center()
-                                    .gap_1p5()
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .font_weight(FontWeight::BOLD)
-                                            .text_color(p.pass)
-                                            .child("$"),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .text_color(p.accent)
-                                            .child(cmd),
-                                    ),
+                                .size(px(14.))
+                                .text_color(p.text_dim),
                             )
-                            .child(
-                                h_flex()
-                                    .items_center()
-                                    .gap_1()
-                                    .child(
-                                        Button::new(("run-cmd", idx))
-                                            .xsmall()
-                                            .ghost()
-                                            .icon(IconName::Play)
-                                            .label(s.run_in_terminal)
-                                            .on_click(cx.listener(move |view, _, window, cx| {
-                                                view.run_fix_in_terminal(&cmd_run, window, cx);
-                                            })),
-                                    )
-                                    .child(
-                                        Button::new(("copy-cmd", idx))
-                                            .xsmall()
-                                            .ghost()
-                                            .icon(IconName::Copy)
-                                            .label(s.copy_cmd)
-                                            .on_click(cx.listener(move |view, _, window, cx| {
-                                                view.copy_command(&cmd_copy, window, cx);
-                                            })),
-                                    ),
-                            ),
-                    )
-                }),
+                        }),
+                ),
         );
-    }
 
-    if expanded
-        && let Some(details) = &check.details
-    {
-        let log_lines: Vec<String> = details.lines().map(str::to_string).collect();
+    if expanded {
+        if let Some(hint) = &check.fix_hint {
+            let cmd_opt = check.fix_command.clone();
+            body = body.child(
+                v_flex()
+                    .w_full()
+                    .mt_1()
+                    .p_2p5()
+                    .gap_1p5()
+                    .rounded_lg()
+                    .bg(p.surface_code)
+                    .border_1()
+                    .border_color(p.border)
+                    .child(div().text_xs().text_color(p.text).child(hint.clone()))
+                    .when_some(cmd_opt, |el, cmd| {
+                        let cmd_copy = cmd.clone();
+                        let cmd_run = cmd.clone();
+                        el.child(
+                            h_flex()
+                                .w_full()
+                                .flex_wrap()
+                                .items_center()
+                                .justify_between()
+                                .gap_2()
+                                .pt_1()
+                                .border_t_1()
+                                .border_color(p.border)
+                                .child(
+                                    h_flex()
+                                        .items_center()
+                                        .gap_1p5()
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .font_weight(FontWeight::BOLD)
+                                                .text_color(p.pass)
+                                                .child("$"),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .text_color(p.accent)
+                                                .child(cmd),
+                                        ),
+                                )
+                                .child(
+                                    h_flex()
+                                        .items_center()
+                                        .gap_1()
+                                        .child(
+                                            Button::new(("run-cmd", idx))
+                                                .xsmall()
+                                                .ghost()
+                                                .icon(IconName::Play)
+                                                .label(s.run_in_terminal)
+                                                .on_click(cx.listener(move |view, _, window, cx| {
+                                                    view.run_fix_in_terminal(&cmd_run, window, cx);
+                                                })),
+                                        )
+                                        .child(
+                                            Button::new(("copy-cmd", idx))
+                                                .xsmall()
+                                                .ghost()
+                                                .icon(IconName::Copy)
+                                                .label(s.copy_cmd)
+                                                .on_click(cx.listener(move |view, _, window, cx| {
+                                                    view.copy_command(&cmd_copy, window, cx);
+                                                })),
+                                        ),
+                                ),
+                        )
+                    }),
+            );
+        }
+
+        if let Some(details) = &check.details {
+            let log_lines: Vec<String> = details.lines().map(str::to_string).collect();
+            body = body.child(
+                div()
+                    .id(("details-scroll", idx))
+                    .w_full()
+                    .max_h(px(220.))
+                    .overflow_y_scrollbar()
+                    .p_2p5()
+                    .rounded_lg()
+                    .bg(p.surface_code)
+                    .border_1()
+                    .border_color(p.border)
+                    .child(v_flex().w_full().gap_0p5().children(log_lines.into_iter().map(
+                        |line| {
+                            let line_color = if line.starts_with("[CRITICAL]") {
+                                p.fail
+                            } else {
+                                p.text_muted
+                            };
+                            div().text_xs().text_color(line_color).child(line)
+                        },
+                    ))),
+            );
+        }
+
         body = body.child(
-            div()
-                .id(("details-scroll", idx))
+            h_flex()
                 .w_full()
-                .max_h(px(240.))
-                .overflow_y_scrollbar()
-                .p_2p5()
-                .rounded_lg()
-                .bg(p.surface_code)
-                .border_1()
-                .border_color(p.border)
-                .child(v_flex().w_full().gap_0p5().children(log_lines.into_iter().map(
-                    |line| {
-                        let line_color = if line.starts_with("[CRITICAL]") {
-                            p.fail
+                .justify_end()
+                .child(
+                    Button::new(("ignore-card", idx))
+                        .xsmall()
+                        .ghost()
+                        .label(if ignored {
+                            s.restore_check
                         } else {
-                            p.text_muted
-                        };
-                        div().text_xs().text_color(line_color).child(line)
-                    },
-                ))),
+                            s.ignore_check
+                        })
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            view.toggle_ignore(&check_id_ignore, cx);
+                        })),
+                ),
         );
     }
 
@@ -466,7 +381,7 @@ fn render_check_card(
         })
         .child(
             div()
-                .w(px(4.))
+                .w(px(3.5))
                 .h_full()
                 .bg(if ignored { p.border_strong } else { accent }),
         )

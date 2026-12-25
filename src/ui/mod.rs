@@ -2,6 +2,7 @@ mod boot_chart;
 mod cards;
 mod header;
 mod history_view;
+mod overview;
 mod settings_view;
 mod theme;
 
@@ -18,6 +19,7 @@ use gpui_kit::{
         scroll::ScrollableElement as _,
         v_flex,
     },
+    prelude::FluentBuilder as _,
     *,
 };
 
@@ -42,36 +44,6 @@ pub enum ActiveTab {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ScanProfile {
-    All,
-    PostUpdate,
-    Newcomer,
-    Gaming,
-    Security,
-}
-
-impl ScanProfile {
-    pub fn matches(self, category: Category) -> bool {
-        match self {
-            ScanProfile::All => true,
-            ScanProfile::PostUpdate => matches!(
-                category,
-                Category::BootAndKernel | Category::DriversAndHardware | Category::Packages
-            ),
-            ScanProfile::Newcomer => matches!(
-                category,
-                Category::SystemHygiene | Category::Storage | Category::DriversAndHardware
-            ),
-            ScanProfile::Gaming => matches!(
-                category,
-                Category::Performance | Category::DriversAndHardware
-            ),
-            ScanProfile::Security => matches!(category, Category::Security | Category::SystemHygiene),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SeverityFilter {
     All,
     ProblemsOnly,
@@ -89,10 +61,10 @@ pub fn run_gui(initial_tab: ActiveTab) {
             };
             gpui_kit::component::Theme::change(mode, None, cx);
 
-            let bounds = Bounds::centered(None, size(px(1040.), px(720.)), cx);
+            let bounds = Bounds::centered(None, size(px(1060.), px(720.)), cx);
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
-                window_min_size: Some(size(px(660.), px(500.))),
+                window_min_size: Some(size(px(720.), px(520.))),
                 app_id: Some("sysvet".to_string()),
                 ..TitleBar::window_options()
             };
@@ -117,7 +89,6 @@ pub struct SysvetView {
     pub news_loading: bool,
     pub settings: AppSettings,
     pub active_tab: ActiveTab,
-    pub profile: ScanProfile,
     pub filter: SeverityFilter,
     pub search_input: Entity<InputState>,
     pub search_query: String,
@@ -150,7 +121,6 @@ impl SysvetView {
             news_loading: false,
             settings,
             active_tab: initial_tab,
-            profile: ScanProfile::All,
             filter: SeverityFilter::All,
             search_input,
             search_query: String::new(),
@@ -160,60 +130,6 @@ impl SysvetView {
         };
         view.trigger_scan(cx);
         view
-    }
-
-    pub fn trigger_smart_scan(&mut self, cx: &mut Context<Self>) {
-        if self.smart_scanning {
-            return;
-        }
-        self.smart_scanning = true;
-        cx.notify();
-
-        cx.spawn(async move |this, cx| {
-            let smart_results = cx
-                .background_executor()
-                .spawn(async { smart::run_deep_smart_scan() })
-                .await;
-            let _ = this.update(cx, |view, cx| {
-                if let Some(report) = &mut view.report {
-                    report.checks.retain(|c| !c.id.starts_with("storage.smart"));
-                    report.checks.extend(smart_results);
-                    report
-                        .checks
-                        .sort_by(|a, b| b.severity.cmp(&a.severity).then_with(|| a.id.cmp(&b.id)));
-                }
-                view.smart_scanning = false;
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    pub fn trigger_arch_news(&mut self, cx: &mut Context<Self>) {
-        if self.news_loading {
-            return;
-        }
-        self.news_loading = true;
-        cx.notify();
-
-        cx.spawn(async move |this, cx| {
-            let news_result = cx
-                .background_executor()
-                .spawn(async { arch_news::check_arch_news() })
-                .await;
-            let _ = this.update(cx, |view, cx| {
-                if let Some(report) = &mut view.report {
-                    report.checks.retain(|c| c.id != "arch.news");
-                    report.checks.push(news_result);
-                    report
-                        .checks
-                        .sort_by(|a, b| b.severity.cmp(&a.severity).then_with(|| a.id.cmp(&b.id)));
-                }
-                view.news_loading = false;
-                cx.notify();
-            });
-        })
-        .detach();
     }
 
     pub fn trigger_scan(&mut self, cx: &mut Context<Self>) {
@@ -242,13 +158,74 @@ impl SysvetView {
         .detach();
     }
 
+    pub fn trigger_smart_scan(&mut self, cx: &mut Context<Self>) {
+        if self.smart_scanning {
+            return;
+        }
+        self.smart_scanning = true;
+        cx.notify();
+
+        cx.spawn(async move |this, cx| {
+            let smart_results = cx
+                .background_executor()
+                .spawn(async { smart::run_deep_smart_scan() })
+                .await;
+            let _ = this.update(cx, |view, cx| {
+                if let Some(report) = &mut view.report {
+                    report.checks.retain(|c| !c.id.starts_with("storage.smart"));
+                    report.checks.extend(smart_results);
+                    report
+                        .checks
+                        .sort_by(|a, b| b.severity.cmp(&a.severity).then_with(|| a.id.cmp(&b.id)));
+                }
+                view.active_tab = ActiveTab::Category(Category::Storage);
+                view.smart_scanning = false;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub fn trigger_arch_news(&mut self, cx: &mut Context<Self>) {
+        if self.news_loading {
+            return;
+        }
+        self.news_loading = true;
+        cx.notify();
+
+        cx.spawn(async move |this, cx| {
+            let news_result = cx
+                .background_executor()
+                .spawn(async { arch_news::check_arch_news() })
+                .await;
+            let _ = this.update(cx, |view, cx| {
+                if let Some(report) = &mut view.report {
+                    report.checks.retain(|c| c.id != "arch.news");
+                    report.checks.push(news_result);
+                    report
+                        .checks
+                        .sort_by(|a, b| b.severity.cmp(&a.severity).then_with(|| a.id.cmp(&b.id)));
+                }
+                view.active_tab = ActiveTab::Category(Category::Packages);
+                view.news_loading = false;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     pub fn set_language(&mut self, lang: Language, cx: &mut Context<Self>) {
         self.settings.language = lang;
         let _ = self.settings.save();
         cx.notify();
     }
 
-    pub fn set_theme(&mut self, theme: ThemePreference, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn set_theme(
+        &mut self,
+        theme: ThemePreference,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.settings.theme = theme;
         let _ = self.settings.save();
         let mode = match theme {
@@ -347,22 +324,28 @@ impl SysvetView {
         (fail, warn, pass)
     }
 
-    fn category_issue_count(&self, category: Category) -> usize {
+    pub fn category_stats(&self, category: Category) -> (usize, usize, usize) {
         let Some(report) = &self.report else {
-            return 0;
+            return (0, 0, 0);
         };
-        report
-            .checks
-            .iter()
-            .filter(|c| {
-                c.category == category
-                    && c.severity >= Severity::Warn
-                    && !self.settings.is_ignored(&c.id)
-            })
-            .count()
+        let mut fails = 0;
+        let mut warns = 0;
+        let mut total = 0;
+        for c in &report.checks {
+            if c.category != category || self.settings.is_ignored(&c.id) {
+                continue;
+            }
+            total += 1;
+            match c.severity {
+                Severity::Fail => fails += 1,
+                Severity::Warn => warns += 1,
+                _ => {}
+            }
+        }
+        (fails, warns, total)
     }
 
-    fn render_nav_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette(self.settings.theme);
         let lang = self.settings.language;
         let s = i18n::tr(lang);
@@ -371,113 +354,216 @@ impl SysvetView {
             .as_ref()
             .is_some_and(|r| r.system.is_arch_based);
 
-        let mut tabs: Vec<(ActiveTab, String, IconName)> = vec![
-            (ActiveTab::Overview, s.tab_all.to_string(), IconName::Activity),
-            (
-                ActiveTab::Category(Category::BootAndKernel),
-                tab_label_with_count(
-                    i18n::category_label(lang, Category::BootAndKernel),
-                    self.category_issue_count(Category::BootAndKernel),
-                ),
-                category_icon(Category::BootAndKernel),
-            ),
-            (
-                ActiveTab::Category(Category::DriversAndHardware),
-                tab_label_with_count(
-                    i18n::category_label(lang, Category::DriversAndHardware),
-                    self.category_issue_count(Category::DriversAndHardware),
-                ),
-                category_icon(Category::DriversAndHardware),
-            ),
-            (
-                ActiveTab::Category(Category::Performance),
-                tab_label_with_count(
-                    i18n::category_label(lang, Category::Performance),
-                    self.category_issue_count(Category::Performance),
-                ),
-                category_icon(Category::Performance),
-            ),
-            (
-                ActiveTab::Category(Category::Storage),
-                tab_label_with_count(
-                    i18n::category_label(lang, Category::Storage),
-                    self.category_issue_count(Category::Storage),
-                ),
-                category_icon(Category::Storage),
-            ),
-            (
-                ActiveTab::Category(Category::Security),
-                tab_label_with_count(
-                    i18n::category_label(lang, Category::Security),
-                    self.category_issue_count(Category::Security),
-                ),
-                category_icon(Category::Security),
-            ),
-            (
-                ActiveTab::Category(Category::SystemHygiene),
-                tab_label_with_count(
-                    i18n::category_label(lang, Category::SystemHygiene),
-                    self.category_issue_count(Category::SystemHygiene),
-                ),
-                category_icon(Category::SystemHygiene),
-            ),
+        let mut categories = vec![
+            Category::BootAndKernel,
+            Category::DriversAndHardware,
+            Category::Performance,
+            Category::Storage,
+            Category::Security,
+            Category::SystemHygiene,
         ];
-
         if is_arch {
-            tabs.push((
-                ActiveTab::Category(Category::Packages),
-                tab_label_with_count(
-                    i18n::category_label(lang, Category::Packages),
-                    self.category_issue_count(Category::Packages),
-                ),
-                category_icon(Category::Packages),
-            ));
+            categories.push(Category::Packages);
         }
-        tabs.push((
-            ActiveTab::History,
-            s.tab_history.to_string(),
-            IconName::Layers,
-        ));
-        tabs.push((
-            ActiveTab::Settings,
-            s.tab_settings.to_string(),
-            IconName::Settings,
-        ));
 
-        h_flex()
-            .w_full()
-            .flex_wrap()
-            .p_1()
-            .rounded_xl()
+        v_flex()
+            .w(px(204.))
+            .flex_shrink_0()
+            .h_full()
+            .p_3()
+            .gap_3()
             .bg(p.surface)
-            .border_1()
+            .border_r_1()
             .border_color(p.border)
-            .gap_1()
-            .children(
-                tabs.into_iter()
-                    .enumerate()
-                    .map(|(idx, (tab, label, icon))| {
-                        let active = self.active_tab == tab;
-                        let btn = Button::new(("nav-tab", idx))
-                            .small()
-                            .icon(icon)
-                            .label(label);
-                        let btn = if active { btn.primary() } else { btn.ghost() };
-                        btn.on_click(cx.listener(move |view, _, _, cx| {
-                            view.active_tab = tab;
+            .justify_between()
+            .child(
+                v_flex()
+                    .w_full()
+                    .gap_1()
+                    .child(sidebar_nav_item(
+                        "nav-overview",
+                        s.tab_all,
+                        IconName::Activity,
+                        self.active_tab == ActiveTab::Overview,
+                        None,
+                        p,
+                        cx.listener(|view, _, _, cx| {
+                            view.active_tab = ActiveTab::Overview;
                             cx.notify();
-                        }))
+                        }),
+                    ))
+                    .child(
+                        div()
+                            .px_2()
+                            .pt_3()
+                            .pb_1()
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(p.text_dim)
+                            .child(s.sidebar_categories),
+                    )
+                    .children(categories.into_iter().enumerate().map(|(idx, cat)| {
+                        let (fails, warns, _) = self.category_stats(cat);
+                        let badge = if fails > 0 {
+                            Some((fails, p.fail))
+                        } else if warns > 0 {
+                            Some((warns, p.warn))
+                        } else {
+                            None
+                        };
+                        sidebar_nav_item(
+                            ("nav-cat", idx),
+                            i18n::category_label(lang, cat),
+                            category_icon(cat),
+                            self.active_tab == ActiveTab::Category(cat),
+                            badge,
+                            p,
+                            cx.listener(move |view, _, _, cx| {
+                                view.active_tab = ActiveTab::Category(cat);
+                                cx.notify();
+                            }),
+                        )
+                    }))
+                    .child(
+                        div()
+                            .px_2()
+                            .pt_3()
+                            .pb_1()
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(p.text_dim)
+                            .child(s.sidebar_tools),
+                    )
+                    .child(sidebar_nav_item(
+                        "nav-history",
+                        s.tab_history,
+                        IconName::Layers,
+                        self.active_tab == ActiveTab::History,
+                        None,
+                        p,
+                        cx.listener(|view, _, _, cx| {
+                            view.active_tab = ActiveTab::History;
+                            cx.notify();
+                        }),
+                    ))
+                    .child(sidebar_nav_item(
+                        "nav-settings",
+                        s.tab_settings,
+                        IconName::Settings,
+                        self.active_tab == ActiveTab::Settings,
+                        None,
+                        p,
+                        cx.listener(|view, _, _, cx| {
+                            view.active_tab = ActiveTab::Settings;
+                            cx.notify();
+                        }),
+                    )),
+            )
+            .child(
+                v_flex()
+                    .w_full()
+                    .pt_2()
+                    .border_t_1()
+                    .border_color(p.border)
+                    .gap_1()
+                    .child(
+                        Button::new("deep-smart-btn")
+                            .xsmall()
+                            .ghost()
+                            .icon(IconName::Layers)
+                            .label(if self.smart_scanning {
+                                s.scanning
+                            } else {
+                                s.deep_smart
+                            })
+                            .on_click(cx.listener(|view, _, _, cx| {
+                                view.trigger_smart_scan(cx);
+                            })),
+                    )
+                    .when(is_arch, |el| {
+                        el.child(
+                            Button::new("arch-news-btn")
+                                .xsmall()
+                                .ghost()
+                                .icon(IconName::Activity)
+                                .label(if self.news_loading {
+                                    s.scanning
+                                } else {
+                                    s.arch_news
+                                })
+                                .on_click(cx.listener(|view, _, _, cx| {
+                                    view.trigger_arch_news(cx);
+                                })),
+                        )
                     }),
             )
     }
 }
 
-fn tab_label_with_count(label: &str, count: usize) -> String {
-    if count > 0 {
-        format!("{label} ({count})")
-    } else {
-        label.to_string()
-    }
+fn sidebar_nav_item(
+    id: impl Into<ElementId>,
+    label: &'static str,
+    icon: IconName,
+    active: bool,
+    badge: Option<(usize, Hsla)>,
+    p: theme::Palette,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    h_flex()
+        .id(id)
+        .w_full()
+        .px_2p5()
+        .py_1p5()
+        .rounded_lg()
+        .cursor_pointer()
+        .items_center()
+        .justify_between()
+        .bg(if active {
+            p.accent.opacity(0.14)
+        } else {
+            gpui_kit::transparent_black()
+        })
+        .border_1()
+        .border_color(if active {
+            p.accent.opacity(0.32)
+        } else {
+            gpui_kit::transparent_black()
+        })
+        .on_click(on_click)
+        .child(
+            h_flex()
+                .items_center()
+                .gap_2()
+                .child(Icon::new(icon).size(px(14.)).text_color(if active {
+                    p.accent
+                } else {
+                    p.text_muted
+                }))
+                .child(
+                    div()
+                        .text_xs()
+                        .font_weight(if active {
+                            FontWeight::SEMIBOLD
+                        } else {
+                            FontWeight::MEDIUM
+                        })
+                        .text_color(if active { p.text } else { p.text_muted })
+                        .child(label),
+                ),
+        )
+        .when_some(badge, |el, (count, color)| {
+            el.child(
+                div()
+                    .px_1p5()
+                    .py_0p5()
+                    .rounded_full()
+                    .bg(color.opacity(0.18))
+                    .text_xs()
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(color)
+                    .child(format!("{count}")),
+            )
+        })
 }
 
 impl Render for SysvetView {
@@ -529,52 +615,66 @@ impl Render for SysvetView {
                     ),
             )
             .child(
-                v_flex()
+                h_flex()
                     .flex_1()
                     .min_h_0()
-                    .p_4()
-                    .gap_3()
-                    .child(header::render_header(self, cx))
-                    .child(self.render_nav_tabs(cx))
+                    .w_full()
+                    .child(self.render_sidebar(cx))
                     .child(
-                        div()
-                            .id("main-scroll-content")
+                        v_flex()
                             .flex_1()
-                            .min_h_0()
-                            .overflow_y_scrollbar()
-                            .pr_1()
-                            .child(match self.active_tab {
-                                ActiveTab::Settings => {
-                                    settings_view::render_settings(self, cx).into_any_element()
-                                }
-                                ActiveTab::History => {
-                                    history_view::render_history(self).into_any_element()
-                                }
-                                _ if self.scanning && self.report.is_none() => v_flex()
-                                    .w_full()
-                                    .py_12()
-                                    .items_center()
-                                    .gap_2()
-                                    .child(
-                                        Icon::new(IconName::RefreshCw)
-                                            .size(px(24.))
-                                            .text_color(p.accent),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_base()
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .child(s.scanning),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_sm()
-                                            .text_color(p.text_muted)
-                                            .child(s.scanning_hint),
-                                    )
-                                    .into_any_element(),
-                                _ => cards::render_checks_section(self, cx).into_any_element(),
-                            }),
+                            .min_w_0()
+                            .h_full()
+                            .p_4()
+                            .gap_3()
+                            .child(header::render_header(self, cx))
+                            .child(
+                                div()
+                                    .id("main-scroll-content")
+                                    .flex_1()
+                                    .min_h_0()
+                                    .overflow_y_scrollbar()
+                                    .pr_1()
+                                    .child(match self.active_tab {
+                                        ActiveTab::Settings => {
+                                            settings_view::render_settings(self, cx)
+                                                .into_any_element()
+                                        }
+                                        ActiveTab::History => {
+                                            history_view::render_history(self).into_any_element()
+                                        }
+                                        _ if self.scanning && self.report.is_none() => v_flex()
+                                            .w_full()
+                                            .py_12()
+                                            .items_center()
+                                            .gap_2()
+                                            .child(
+                                                Icon::new(IconName::RefreshCw)
+                                                    .size(px(24.))
+                                                    .text_color(p.accent),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_base()
+                                                    .font_weight(FontWeight::MEDIUM)
+                                                    .child(s.scanning),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_sm()
+                                                    .text_color(p.text_muted)
+                                                    .child(s.scanning_hint),
+                                            )
+                                            .into_any_element(),
+                                        ActiveTab::Overview => {
+                                            overview::render_overview(self, cx).into_any_element()
+                                        }
+                                        ActiveTab::Category(_) => {
+                                            cards::render_checks_section(self, cx)
+                                                .into_any_element()
+                                        }
+                                    }),
+                            ),
                     ),
             )
     }
