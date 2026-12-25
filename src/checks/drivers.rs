@@ -5,12 +5,20 @@ use crate::checks::run_cmd;
 use crate::model::{Category, CheckResult, Severity};
 
 pub fn run_checks() -> Vec<CheckResult> {
-    vec![
+    let mut results = vec![
         check_dkms_status(),
         check_gpu_and_graphics(),
+        check_display_and_portals(),
         check_audio_stack(),
         check_network_stack(),
-    ]
+    ];
+    if let Some(va) = check_video_acceleration() {
+        results.push(va);
+    }
+    if let Some(bt) = check_bluetooth() {
+        results.push(bt);
+    }
+    results
 }
 
 fn check_dkms_status() -> CheckResult {
@@ -291,4 +299,126 @@ fn has_nameserver() -> bool {
                 .any(|l| l.starts_with("nameserver "))
         })
         .unwrap_or(false)
+}
+
+fn check_display_and_portals() -> CheckResult {
+    let session = std::env::var("XDG_SESSION_TYPE").unwrap_or_else(|_| "unknown".to_string());
+    let portal_active = run_cmd("systemctl", &["--user", "is-active", "xdg-desktop-portal.service"])
+        .is_some_and(|o| o.stdout.trim() == "active");
+
+    let nvidia_modeset = fs::read_to_string("/sys/module/nvidia_drm/parameters/modeset")
+        .ok()
+        .map(|s| s.trim().to_string());
+
+    if let Some(ref ms) = nvidia_modeset
+        && ms != "Y"
+        && ms != "1"
+    {
+        return CheckResult::new(
+            "drivers.display_portal",
+            Category::DriversAndHardware,
+            Severity::Warn,
+            "NVIDIA DRM KMS modeset is disabled",
+            format!("Session: {session} | nvidia_drm.modeset={ms} (Wayland and tear-free rendering require modeset=1)"),
+        )
+        .with_fix(
+            "Add nvidia_drm.modeset=1 to your kernel command line and reboot.",
+            Some("cat /sys/module/nvidia_drm/parameters/modeset"),
+        );
+    }
+
+    let mut notes = vec![format!("Session: {session}")];
+    if let Some(ms) = nvidia_modeset {
+        notes.push(format!("nvidia_drm.modeset={ms}"));
+    }
+    if portal_active {
+        notes.push("xdg-desktop-portal: active".to_string());
+        CheckResult::new(
+            "drivers.display_portal",
+            Category::DriversAndHardware,
+            Severity::Pass,
+            "Display session & desktop portals healthy",
+            notes.join(" | "),
+        )
+    } else {
+        notes.push("xdg-desktop-portal: inactive".to_string());
+        CheckResult::new(
+            "drivers.display_portal",
+            Category::DriversAndHardware,
+            Severity::Info,
+            "Desktop portal service not active",
+            notes.join(" | "),
+        )
+    }
+}
+
+fn check_video_acceleration() -> Option<CheckResult> {
+    let out = run_cmd("vainfo", &[])?;
+    let combined = format!("{}\n{}", out.stdout, out.stderr);
+    if out.success && combined.contains("VAProfile") {
+        let driver = combined
+            .lines()
+            .find(|l| l.contains("Driver version:"))
+            .map(|l| l.trim().to_string())
+            .unwrap_or_else(|| "VA-API profiles available".to_string());
+        Some(CheckResult::new(
+            "drivers.vaapi",
+            Category::DriversAndHardware,
+            Severity::Pass,
+            "Hardware video decoding active (VA-API)",
+            driver,
+        ))
+    } else {
+        Some(
+            CheckResult::new(
+                "drivers.vaapi",
+                Category::DriversAndHardware,
+                Severity::Info,
+                "VA-API hardware video decoding unavailable",
+                "vainfo did not report active hardware decode profiles (browsers may use CPU decoding)",
+            )
+            .with_details(combined.lines().take(12).collect::<Vec<_>>().join("\n"))
+            .with_fix(
+                "Install the VA-API driver for your GPU (intel-media-driver, libva-mesa-driver, or libva-nvidia-driver).",
+                Some("vainfo"),
+            ),
+        )
+    }
+}
+
+fn check_bluetooth() -> Option<CheckResult> {
+    let has_bt = Path::new("/sys/class/bluetooth")
+        .read_dir()
+        .ok()
+        .is_some_and(|mut d| d.next().is_some());
+    if !has_bt {
+        return None;
+    }
+
+    let active = run_cmd("systemctl", &["is-active", "bluetooth.service"])
+        .is_some_and(|o| o.stdout.trim() == "active");
+
+    if active {
+        Some(CheckResult::new(
+            "drivers.bluetooth",
+            Category::DriversAndHardware,
+            Severity::Pass,
+            "Bluetooth controller and service active",
+            "bluetooth.service is running",
+        ))
+    } else {
+        Some(
+            CheckResult::new(
+                "drivers.bluetooth",
+                Category::DriversAndHardware,
+                Severity::Info,
+                "Bluetooth hardware detected but service inactive",
+                "bluetooth.service is not running",
+            )
+            .with_fix(
+                "Enable Bluetooth if you use wireless peripherals.",
+                Some("sudo systemctl enable --now bluetooth.service"),
+            ),
+        )
+    }
 }

@@ -7,6 +7,7 @@ use crate::model::{Category, CheckResult, Severity, SystemInfo};
 pub fn run_checks(_system: &SystemInfo) -> Vec<CheckResult> {
     vec![
         check_pacman_lock(),
+        check_last_system_upgrade(),
         check_pacnew_files(),
         check_orphan_packages(),
         check_pacman_cache(),
@@ -203,5 +204,142 @@ fn check_pacman_cache() -> CheckResult {
             format!("Pacman cache size healthy ({gib:.1} GiB)"),
             format!("{file_count} cached package files"),
         )
+    }
+}
+
+fn check_last_system_upgrade() -> CheckResult {
+    let Ok(content) = fs::read_to_string("/var/log/pacman.log") else {
+        return CheckResult::new(
+            "arch.last_upgrade",
+            Category::Packages,
+            Severity::Info,
+            "Pacman upgrade history unavailable",
+            "Could not read /var/log/pacman.log",
+        );
+    };
+
+    let Some(info) = parse_last_pacman_upgrade(&content) else {
+        return CheckResult::new(
+            "arch.last_upgrade",
+            Category::Packages,
+            Severity::Info,
+            "No full system upgrade recorded in pacman.log",
+            "Run pacman -Syu to keep your rolling-release system current",
+        );
+    };
+
+    let age_days = chrono::DateTime::parse_from_rfc3339(&info.timestamp)
+        .ok()
+        .map(|dt| (chrono::Utc::now() - dt.with_timezone(&chrono::Utc)).num_days());
+
+    let core_note = if info.core_packages.is_empty() {
+        String::new()
+    } else {
+        format!(" • core updated: {}", info.core_packages.join(", "))
+    };
+
+    let date_short = info.timestamp.get(0..10).unwrap_or(&info.timestamp);
+    match age_days {
+        Some(days) if days >= 30 => CheckResult::new(
+            "arch.last_upgrade",
+            Category::Packages,
+            Severity::Warn,
+            format!("System last upgraded {days} days ago ({date_short})"),
+            format!("Long gaps between rolling-release upgrades increase manual intervention risk{core_note}"),
+        )
+        .with_fix(
+            "Run a full system upgrade and check archlinux.org news beforehand.",
+            Some("sudo pacman -Syu"),
+        ),
+        Some(days) => {
+            let when = if days <= 0 {
+                "today".to_string()
+            } else if days == 1 {
+                "1 day ago".to_string()
+            } else {
+                format!("{days} days ago")
+            };
+            CheckResult::new(
+                "arch.last_upgrade",
+                Category::Packages,
+                Severity::Pass,
+                format!("Last full upgrade: {when} ({date_short})"),
+                format!("Rolling-release packages are up to date{core_note}"),
+            )
+        }
+        None => CheckResult::new(
+            "arch.last_upgrade",
+            Category::Packages,
+            Severity::Pass,
+            format!("Last full upgrade recorded on {date_short}"),
+            format!("Found in /var/log/pacman.log{core_note}"),
+        ),
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct PacmanUpgradeInfo {
+    pub timestamp: String,
+    pub core_packages: Vec<String>,
+}
+
+pub fn parse_last_pacman_upgrade(log: &str) -> Option<PacmanUpgradeInfo> {
+    let lines: Vec<&str> = log.lines().collect();
+    let start_idx = lines
+        .iter()
+        .rposition(|l| l.contains("starting full system upgrade"))?;
+
+    let timestamp = lines[start_idx]
+        .strip_prefix('[')
+        .and_then(|s| s.split_once(']'))
+        .map(|(ts, _)| ts.to_string())?;
+
+    let mut core_packages = Vec::new();
+    for line in &lines[start_idx + 1..] {
+        if line.contains("starting full system upgrade") || line.contains("[PACMAN] Running ") {
+            break;
+        }
+        if let Some((_, rest)) = line.split_once("[ALPM] upgraded ")
+            && let Some(pkg) = rest.split_whitespace().next()
+            && is_core_package(pkg)
+            && !core_packages.iter().any(|p| p == pkg)
+        {
+            core_packages.push(pkg.to_string());
+        }
+    }
+    core_packages.truncate(6);
+
+    Some(PacmanUpgradeInfo {
+        timestamp,
+        core_packages,
+    })
+}
+
+fn is_core_package(pkg: &str) -> bool {
+    pkg.starts_with("linux")
+        || pkg.starts_with("nvidia")
+        || pkg == "mesa"
+        || pkg == "systemd"
+        || pkg == "glibc"
+        || pkg == "pipewire"
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_last_pacman_upgrade_and_core_packages() {
+        let sample = "\
+[2026-12-20T10:00:00+0300] [PACMAN] starting full system upgrade
+[2026-12-20T10:01:00+0300] [ALPM] upgraded glibc (2.40-1 -> 2.40-2)
+[2026-12-25T20:00:00+0300] [PACMAN] starting full system upgrade
+[2026-12-25T20:01:00+0300] [ALPM] upgraded linux-cachyos (7.3.9-1 -> 7.4.0-3)
+[2026-12-25T20:01:02+0300] [ALPM] upgraded mesa (25.0-1 -> 25.1-1)
+[2026-12-25T20:01:05+0300] [ALPM] upgraded vim (9.1-1 -> 9.1-2)
+";
+        let info = parse_last_pacman_upgrade(sample).unwrap();
+        assert_eq!(info.timestamp, "2026-12-25T20:00:00+0300");
+        assert_eq!(info.core_packages, vec!["linux-cachyos", "mesa"]);
     }
 }

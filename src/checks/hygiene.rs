@@ -11,7 +11,11 @@ pub fn run_checks(system: &SystemInfo) -> Vec<CheckResult> {
         check_time_sync(),
         check_firewall(),
         check_power_and_scheduler(system),
+        check_hardware_temps(),
     ];
+    if let Some(battery) = check_battery_health() {
+        results.push(battery);
+    }
     results.retain(|r| !r.id.is_empty());
     results
 }
@@ -237,4 +241,155 @@ fn check_power_and_scheduler(system: &SystemInfo) -> CheckResult {
             parts.join(" | "),
         )
     }
+}
+
+fn check_hardware_temps() -> CheckResult {
+    let Ok(entries) = fs::read_dir("/sys/class/hwmon") else {
+        return CheckResult::new(
+            "hygiene.thermals",
+            Category::SystemHygiene,
+            Severity::Info,
+            "Thermal sensors unavailable",
+            "Could not read /sys/class/hwmon",
+        );
+    };
+
+    let mut readings: Vec<(String, f64)> = Vec::new();
+    for entry in entries.flatten() {
+        let dir = entry.path();
+        let chip = fs::read_to_string(dir.join("name"))
+            .map(|s| s.trim().to_string())
+            .unwrap_or_else(|_| "sensor".to_string());
+
+        let Ok(files) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for file in files.flatten() {
+            let fname = file.file_name().to_string_lossy().into_owned();
+            if fname.starts_with("temp")
+                && fname.ends_with("_input")
+                && let Ok(raw) = fs::read_to_string(file.path())
+                && let Ok(millic) = raw.trim().parse::<i64>()
+            {
+                let c = millic as f64 / 1000.0;
+                if (5.0..=125.0).contains(&c) {
+                    let label_name = fname.replace("_input", "_label");
+                    let label = fs::read_to_string(dir.join(label_name))
+                        .map(|s| format!("{chip}/{}", s.trim()))
+                        .unwrap_or_else(|_| chip.clone());
+                    readings.push((label, c));
+                }
+            }
+        }
+    }
+
+    if readings.is_empty() {
+        return CheckResult::new(
+            "hygiene.thermals",
+            Category::SystemHygiene,
+            Severity::Info,
+            "No hardware temperature sensors found",
+            "Normal inside virtual machines or unsupported motherboards",
+        );
+    }
+
+    readings.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let (hottest_name, hottest_c) = readings[0].clone();
+    let details = readings
+        .iter()
+        .take(12)
+        .map(|(n, c)| format!("{n}: {c:.1}°C"))
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    if hottest_c >= 95.0 {
+        CheckResult::new(
+            "hygiene.thermals",
+            Category::SystemHygiene,
+            Severity::Fail,
+            format!("Critical temperature detected ({hottest_c:.1}°C)"),
+            format!("Hottest sensor: {hottest_name}"),
+        )
+        .with_details(details)
+        .with_fix(
+            "Check fan curves, cooling paste, or runaway processes causing thermal throttling.",
+            Some("sensors"),
+        )
+    } else if hottest_c >= 85.0 {
+        CheckResult::new(
+            "hygiene.thermals",
+            Category::SystemHygiene,
+            Severity::Warn,
+            format!("Elevated hardware temperature ({hottest_c:.1}°C)"),
+            format!("Hottest sensor: {hottest_name}"),
+        )
+        .with_details(details)
+        .with_fix(
+            "Monitor cooling performance if the system is currently idle.",
+            Some("sensors"),
+        )
+    } else {
+        CheckResult::new(
+            "hygiene.thermals",
+            Category::SystemHygiene,
+            Severity::Pass,
+            format!("Hardware temperatures normal (peak {hottest_c:.1}°C)"),
+            format!("Hottest sensor: {hottest_name}"),
+        )
+        .with_details(details)
+    }
+}
+
+fn check_battery_health() -> Option<CheckResult> {
+    let entries = fs::read_dir("/sys/class/power_supply").ok()?;
+    let mut summaries = Vec::new();
+    let mut lowest_health: Option<f64> = None;
+
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !name.starts_with("BAT") {
+            continue;
+        }
+        let dir = entry.path();
+        let pair = read_u64_pair(&dir, "energy_full", "energy_full_design")
+            .or_else(|| read_u64_pair(&dir, "charge_full", "charge_full_design"));
+        if let Some((full, design)) = pair
+            && design > 0
+        {
+            let pct = ((full as f64 / design as f64) * 100.0).clamp(0.0, 100.0);
+            lowest_health = Some(lowest_health.map_or(pct, |cur| cur.min(pct)));
+            summaries.push(format!("{name}: {pct:.0}% of design capacity"));
+        }
+    }
+
+    let health = lowest_health?;
+    if health < 60.0 {
+        Some(
+            CheckResult::new(
+                "hygiene.battery",
+                Category::SystemHygiene,
+                Severity::Warn,
+                format!("Battery wear is high ({health:.0}% health)"),
+                summaries.join(" | "),
+            )
+            .with_fix(
+                "Consider enabling a charge limit (e.g. 80%) or replacing a degraded battery.",
+                Some("upower -i $(upower -e | grep BAT | head -n1)"),
+            ),
+        )
+    } else {
+        Some(CheckResult::new(
+            "hygiene.battery",
+            Category::SystemHygiene,
+            Severity::Pass,
+            format!("Battery health good ({health:.0}%)"),
+            summaries.join(" | "),
+        ))
+    }
+}
+
+fn read_u64_pair(dir: &Path, a: &str, b: &str) -> Option<(u64, u64)> {
+    let va = fs::read_to_string(dir.join(a)).ok()?.trim().parse::<u64>().ok()?;
+    let vb = fs::read_to_string(dir.join(b)).ok()?.trim().parse::<u64>().ok()?;
+    Some((va, vb))
 }

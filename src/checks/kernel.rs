@@ -11,6 +11,7 @@ pub fn run_checks(system: &SystemInfo) -> Vec<CheckResult> {
         check_kernel_taint(),
         check_boot_journal_errors(),
         check_missing_firmware(),
+        check_boot_coredumps(),
     ]
 }
 
@@ -407,6 +408,69 @@ fn check_missing_firmware() -> CheckResult {
     }
 }
 
+fn check_boot_coredumps() -> CheckResult {
+    let Some(out) = run_cmd("coredumpctl", &["list", "--since=today", "--no-legend", "--no-pager"]) else {
+        return CheckResult::new(
+            "kernel.coredumps",
+            Category::BootAndKernel,
+            Severity::Info,
+            "Crash dump check unavailable",
+            "coredumpctl is not installed or unavailable",
+        );
+    };
+
+    let crashes = parse_coredump_list(&out.stdout);
+    if crashes.is_empty() {
+        CheckResult::new(
+            "kernel.coredumps",
+            Category::BootAndKernel,
+            Severity::Pass,
+            "No application crashes recorded today",
+            "coredumpctl reported 0 crashes since today",
+        )
+    } else {
+        let severity = if crashes.len() >= 5 {
+            Severity::Fail
+        } else {
+            Severity::Warn
+        };
+        let preview = crashes
+            .iter()
+            .take(4)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(", ");
+        CheckResult::new(
+            "kernel.coredumps",
+            Category::BootAndKernel,
+            severity,
+            format!("{} application crash(es) recorded today", crashes.len()),
+            preview,
+        )
+        .with_details(out.stdout.trim())
+        .with_fix(
+            "Inspect recent coredumps to see which application or library crashed.",
+            Some("coredumpctl list --since=today"),
+        )
+    }
+}
+
+pub fn parse_coredump_list(output: &str) -> Vec<String> {
+    output
+        .lines()
+        .filter_map(|line| {
+            let trimmed = line.trim();
+            if trimmed.is_empty() || trimmed.starts_with("No coredumps found") {
+                return None;
+            }
+            // Last whitespace column is typically the executable path.
+            let exe = trimmed.split_whitespace().last()?;
+            let name = exe.rsplit('/').next().unwrap_or(exe);
+            Some(name.to_string())
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -443,5 +507,11 @@ mod tests {
                 2
             )
         );
+    }
+
+    #[test]
+    fn parses_coredump_executable_names() {
+        let sample = "Fri 2026-12-25 19:00:00 +03 1234 1000 1000 SIGSEGV present /usr/bin/plasmashell\n";
+        assert_eq!(parse_coredump_list(sample), vec!["plasmashell"]);
     }
 }
