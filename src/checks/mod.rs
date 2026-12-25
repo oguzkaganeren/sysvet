@@ -13,7 +13,7 @@ use std::time::Instant;
 
 use chrono::Utc;
 
-use crate::model::{CheckResult, DiagnosticReport, SystemInfo};
+use crate::model::{DiagnosticReport, SystemInfo};
 
 pub struct CmdOutput {
     pub success: bool,
@@ -113,9 +113,10 @@ pub fn run_all_checks() -> DiagnosticReport {
     let started = Instant::now();
     let system = collect_system_info();
 
-    let mut checks: Vec<CheckResult> = std::thread::scope(|s| {
+    let (mut checks, slowest_boot_units) = std::thread::scope(|s| {
         let h_kernel = s.spawn(|| kernel::run_checks(&system));
         let h_systemd = s.spawn(systemd::run_checks);
+        let h_blame = s.spawn(|| systemd::collect_slowest_boot_units(8));
         let h_drivers = s.spawn(drivers::run_checks);
         let h_gaming = s.spawn(gaming::run_checks);
         let h_storage = s.spawn(storage::run_checks);
@@ -139,7 +140,8 @@ pub fn run_all_checks() -> DiagnosticReport {
                 all.append(&mut part);
             }
         }
-        all
+        let blame = h_blame.join().unwrap_or_default();
+        (all, blame)
     });
 
     // Sort so failures and warnings appear first, while keeping stable grouping by ID.
@@ -153,6 +155,7 @@ pub fn run_all_checks() -> DiagnosticReport {
         timestamp: Utc::now().to_rfc3339(),
         system,
         checks,
+        slowest_boot_units,
         boot_diff: None,
         duration_ms: started.elapsed().as_millis() as u64,
     };

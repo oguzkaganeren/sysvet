@@ -1,3 +1,4 @@
+mod boot_chart;
 mod cards;
 mod header;
 mod history_view;

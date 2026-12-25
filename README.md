@@ -8,6 +8,8 @@ It is designed for rolling-release users (Arch Linux, CachyOS, EndeavourOS, etc.
 
 ![sysvet Overview](assets/screenshots/overview.png)
 
+![sysvet Boot Services Chart](assets/screenshots/boot_chart.png)
+
 ![sysvet Settings](assets/screenshots/settings.png)
 
 ## Features

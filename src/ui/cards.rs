@@ -203,6 +203,12 @@ pub fn render_checks_section(view: &SysvetView, cx: &mut Context<SysvetView>) ->
         .child(profile_row)
         .child(toolbar);
 
+    if view.active_tab == ActiveTab::Category(crate::model::Category::BootAndKernel)
+        && let Some(chart) = crate::ui::boot_chart::render_boot_chart(view)
+    {
+        list = list.child(chart);
+    }
+
     if checks.is_empty() {
         list = list.child(
             div()

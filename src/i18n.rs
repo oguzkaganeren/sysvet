@@ -60,6 +60,7 @@ pub struct Strings {
     pub profile_newcomer: &'static str,
     pub profile_gaming: &'static str,
     pub profile_security: &'static str,
+    pub boot_chart_title: &'static str,
 }
 
 const EN: Strings = Strings {
@@ -121,6 +122,7 @@ const EN: Strings = Strings {
     profile_newcomer: "Newcomer",
     profile_gaming: "Gaming",
     profile_security: "Security",
+    boot_chart_title: "Slowest Boot Services",
 };
 
 const TR: Strings = Strings {
@@ -182,6 +184,7 @@ const TR: Strings = Strings {
     profile_newcomer: "Yeni Başlayan",
     profile_gaming: "Oyun",
     profile_security: "Güvenlik",
+    boot_chart_title: "Açılışı En Çok Yavaşlatan Servisler",
 };
 
 pub fn tr(lang: Language) -> &'static Strings {

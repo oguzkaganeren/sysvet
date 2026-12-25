@@ -103,6 +103,7 @@ mod tests {
                     "Pending config merges",
                 ),
             ],
+            slowest_boot_units: Vec::new(),
             boot_diff: None,
             duration_ms: 120,
         };

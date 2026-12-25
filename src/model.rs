@@ -115,11 +115,19 @@ pub struct SystemInfo {
     pub is_cachyos: bool,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct BootUnitTiming {
+    pub unit: String,
+    pub duration_ms: u64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DiagnosticReport {
     pub timestamp: String,
     pub system: SystemInfo,
     pub checks: Vec<CheckResult>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub slowest_boot_units: Vec<BootUnitTiming>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub boot_diff: Option<BootDiff>,
     pub duration_ms: u64,
@@ -195,6 +203,7 @@ mod tests {
                 CheckResult::new("b", Category::Storage, Severity::Warn, "B", "warn"),
                 CheckResult::new("c", Category::Packages, Severity::Info, "C", "info"),
             ],
+            slowest_boot_units: Vec::new(),
             boot_diff: None,
             duration_ms: 42,
         };

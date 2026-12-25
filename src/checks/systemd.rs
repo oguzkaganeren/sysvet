@@ -1,5 +1,5 @@
 use crate::checks::run_cmd;
-use crate::model::{Category, CheckResult, Severity};
+use crate::model::{BootUnitTiming, Category, CheckResult, Severity};
 
 pub fn run_checks() -> Vec<CheckResult> {
     vec![
@@ -181,6 +181,48 @@ fn parse_systemd_duration(token: &str) -> Option<f64> {
     found.then_some(total)
 }
 
+pub fn collect_slowest_boot_units(limit: usize) -> Vec<BootUnitTiming> {
+    let Some(out) = run_cmd("systemd-analyze", &["blame", "--no-pager"]) else {
+        return Vec::new();
+    };
+    if !out.success {
+        return Vec::new();
+    }
+    parse_systemd_blame(&out.stdout, limit)
+}
+
+pub fn parse_systemd_blame(output: &str, limit: usize) -> Vec<BootUnitTiming> {
+    let mut items = Vec::new();
+    for line in output.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        // Format: "4.123s NetworkManager-wait-online.service" or "1min 5.2s foo.service"
+        let Some((dur_part, unit)) = trimmed.rsplit_once(' ') else {
+            continue;
+        };
+        let unit_name = unit.trim();
+        // Skip noisy `.device` udev symlink units so real services & mounts stand out.
+        if unit_name.ends_with(".device") {
+            continue;
+        }
+        if let Some(secs) = parse_systemd_duration(dur_part.trim()) {
+            let ms = (secs * 1000.0).round() as u64;
+            if ms > 0 {
+                items.push(BootUnitTiming {
+                    unit: unit_name.to_string(),
+                    duration_ms: ms,
+                });
+            }
+        }
+        if items.len() >= limit {
+            break;
+        }
+    }
+    items
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -196,5 +238,20 @@ mod tests {
         let line = "Startup finished in 2.5s (kernel) + 1min 5.25s (userspace) = 1min 7.75s";
         let secs = parse_boot_total_seconds(line).unwrap();
         assert!((secs - 67.75).abs() < 0.01);
+    }
+
+    #[test]
+    fn parses_systemd_analyze_blame_bars() {
+        let sample = "\
+  5.120s NetworkManager-wait-online.service
+  1min 1.500s heavy-backup.service
+  420ms systemd-udev-trigger.service
+";
+        let units = parse_systemd_blame(sample, 8);
+        assert_eq!(units.len(), 3);
+        assert_eq!(units[0].unit, "NetworkManager-wait-online.service");
+        assert_eq!(units[0].duration_ms, 5120);
+        assert_eq!(units[1].duration_ms, 61500);
+        assert_eq!(units[2].duration_ms, 420);
     }
 }
