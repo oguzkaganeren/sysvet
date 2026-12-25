@@ -1,4 +1,5 @@
 pub mod arch;
+pub mod distro;
 pub mod drivers;
 pub mod gaming;
 pub mod hygiene;
@@ -129,12 +130,13 @@ pub fn run_all_checks() -> DiagnosticReport {
                 Vec::new()
             }
         });
+        let h_distro = s.spawn(|| distro::run_checks(&system));
         let h_custom = s.spawn(crate::custom_checks::run_custom_checks);
 
         let mut all = Vec::new();
         for handle in [
             h_kernel, h_systemd, h_drivers, h_gaming, h_storage, h_security, h_hygiene, h_arch,
-            h_custom,
+            h_distro, h_custom,
         ] {
             if let Ok(mut part) = handle.join() {
                 all.append(&mut part);

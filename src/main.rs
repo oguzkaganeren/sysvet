@@ -63,6 +63,7 @@ fn parse_tab_arg(args: &[String]) -> Option<ui::ActiveTab> {
                 "packages" => Some(ui::ActiveTab::Category(model::Category::Packages)),
                 "hardware" => Some(ui::ActiveTab::Hardware),
                 "maintenance" | "pre-update" => Some(ui::ActiveTab::Maintenance),
+                "logs" => Some(ui::ActiveTab::Logs),
                 "history" => Some(ui::ActiveTab::History),
                 "settings" => Some(ui::ActiveTab::Settings),
                 _ => None,
@@ -87,6 +88,22 @@ fn main() -> ExitCode {
 
     if args.iter().any(|a| a == "-h" || a == "--help") {
         print_usage();
+        return ExitCode::SUCCESS;
+    }
+
+    if let Some(pos) = args.iter().position(|a| a == "--export-html") {
+        let Some(path) = args.get(pos + 1) else {
+            eprintln!("Usage: sysvet --export-html <output.html>");
+            return ExitCode::from(2);
+        };
+        let report = checks::run_all_checks();
+        let cfg = AppSettings::load();
+        let html = report_export::to_html(&report, &cfg.ignored_checks);
+        if let Err(err) = std::fs::write(path, html) {
+            eprintln!("Failed to write HTML report to {path}: {err}");
+            return ExitCode::from(2);
+        }
+        println!("Saved HTML diagnostic report to {path}");
         return ExitCode::SUCCESS;
     }
 

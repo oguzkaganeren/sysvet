@@ -248,6 +248,69 @@ fn check_boot_journal_errors() -> CheckResult {
     }
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct BootLogEntry {
+    pub level: &'static str,
+    pub message: String,
+    pub count: usize,
+    pub is_benign: bool,
+}
+
+pub fn collect_boot_log_entries() -> Vec<BootLogEntry> {
+    let Some(out) = run_cmd(
+        "journalctl",
+        &["-b", "-p", "0..3", "--no-pager", "-q", "-o", "short-monotonic"],
+    ) else {
+        return Vec::new();
+    };
+
+    let lines: Vec<&str> = out.stdout.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    let mut crit: BTreeMap<String, usize> = BTreeMap::new();
+    let mut minor: BTreeMap<String, usize> = BTreeMap::new();
+    let mut benign: BTreeMap<String, usize> = BTreeMap::new();
+
+    for line in lines {
+        let norm = normalize_journal_line(line);
+        if is_empty_kernel_line(&norm) {
+            continue;
+        }
+        if is_benign_journal_noise(&norm) {
+            *benign.entry(norm).or_insert(0) += 1;
+        } else if is_critical_journal_error(&norm) {
+            *crit.entry(norm).or_insert(0) += 1;
+        } else {
+            *minor.entry(norm).or_insert(0) += 1;
+        }
+    }
+
+    let mut entries = Vec::new();
+    for (message, count) in crit {
+        entries.push(BootLogEntry {
+            level: "CRITICAL",
+            message,
+            count,
+            is_benign: false,
+        });
+    }
+    for (message, count) in minor {
+        entries.push(BootLogEntry {
+            level: "ERROR",
+            message,
+            count,
+            is_benign: false,
+        });
+    }
+    for (message, count) in benign {
+        entries.push(BootLogEntry {
+            level: "FILTERED",
+            message,
+            count,
+            is_benign: true,
+        });
+    }
+    entries
+}
+
 #[derive(Debug, Default)]
 pub struct JournalTriage {
     pub critical: Vec<(String, usize)>,

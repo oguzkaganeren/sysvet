@@ -3,6 +3,7 @@ mod cards;
 mod hardware_view;
 mod header;
 mod history_view;
+mod logs_view;
 mod maintenance_view;
 mod overview;
 mod settings_view;
@@ -43,6 +44,7 @@ pub enum ActiveTab {
     Category(Category),
     Hardware,
     Maintenance,
+    Logs,
     History,
     Settings,
 }
@@ -89,6 +91,8 @@ pub struct SysvetView {
     pub report: Option<DiagnosticReport>,
     pub hardware: Option<HardwareSnapshot>,
     pub maintenance: Option<MaintenanceSnapshot>,
+    pub boot_logs: Vec<checks::kernel::BootLogEntry>,
+    pub show_benign_logs: bool,
     pub history: Vec<BootSnapshot>,
     pub scanning: bool,
     pub smart_scanning: bool,
@@ -123,6 +127,8 @@ impl SysvetView {
             report: None,
             hardware: None,
             maintenance: None,
+            boot_logs: Vec::new(),
+            show_benign_logs: false,
             history: snapshot::load_history(),
             scanning: false,
             smart_scanning: false,
@@ -148,20 +154,22 @@ impl SysvetView {
         cx.notify();
 
         cx.spawn(async move |this, cx| {
-            let (report, hardware, maintenance, history) = cx
+            let (report, hardware, maintenance, boot_logs, history) = cx
                 .background_executor()
                 .spawn(async {
                     let report = checks::run_all_checks();
                     let hardware = hardware::collect_hardware_snapshot();
                     let maintenance = maintenance::collect_maintenance(&report);
+                    let boot_logs = checks::kernel::collect_boot_log_entries();
                     let history = snapshot::load_history();
-                    (report, hardware, maintenance, history)
+                    (report, hardware, maintenance, boot_logs, history)
                 })
                 .await;
             let _ = this.update(cx, |view, cx| {
                 view.report = Some(report);
                 view.hardware = Some(hardware);
                 view.maintenance = Some(maintenance);
+                view.boot_logs = boot_logs;
                 view.history = history;
                 view.scanning = false;
                 cx.notify();
@@ -511,6 +519,18 @@ impl SysvetView {
                         }),
                     ))
                     .child(sidebar_nav_item(
+                        "nav-logs",
+                        s.tab_logs,
+                        IconName::Activity,
+                        self.active_tab == ActiveTab::Logs,
+                        None,
+                        p,
+                        cx.listener(|view, _, _, cx| {
+                            view.active_tab = ActiveTab::Logs;
+                            cx.notify();
+                        }),
+                    ))
+                    .child(sidebar_nav_item(
                         "nav-history",
                         s.tab_history,
                         IconName::Layers,
@@ -718,6 +738,9 @@ impl Render for SysvetView {
                                 ActiveTab::Maintenance => {
                                     maintenance_view::render_maintenance(self, cx)
                                         .into_any_element()
+                                }
+                                ActiveTab::Logs => {
+                                    logs_view::render_logs(self, cx).into_any_element()
                                 }
                                 ActiveTab::History => {
                                     history_view::render_history(self).into_any_element()

@@ -11,6 +11,7 @@ pub struct Strings {
     pub tab_all: &'static str,
     pub tab_hardware: &'static str,
     pub tab_maintenance: &'static str,
+    pub tab_logs: &'static str,
     pub tab_history: &'static str,
     pub tab_settings: &'static str,
     pub filter_all: &'static str,
@@ -72,6 +73,9 @@ pub struct Strings {
     pub maint_tasks_title: &'static str,
     pub maint_nothing_to_clean: &'static str,
     pub maint_cache_title: &'static str,
+    pub logs_show_filtered: &'static str,
+    pub logs_hide_filtered: &'static str,
+    pub logs_empty: &'static str,
 }
 
 const EN: Strings = Strings {
@@ -84,6 +88,7 @@ const EN: Strings = Strings {
     tab_all: "Overview",
     tab_hardware: "Hardware",
     tab_maintenance: "Maintenance",
+    tab_logs: "Boot Logs",
     tab_history: "History",
     tab_settings: "Settings",
     filter_all: "All Checks",
@@ -145,6 +150,9 @@ const EN: Strings = Strings {
     maint_tasks_title: "SAFE CLEANUP ACTIONS",
     maint_nothing_to_clean: "System caches and logs are already lean — nothing to clean right now.",
     maint_cache_title: "LARGEST ~/.cache DIRECTORIES",
+    logs_show_filtered: "Show Filtered Noise",
+    logs_hide_filtered: "Hide Filtered Noise",
+    logs_empty: "No actionable boot error logs in this boot.",
 };
 
 const TR: Strings = Strings {
@@ -157,6 +165,7 @@ const TR: Strings = Strings {
     tab_all: "Genel Bakış",
     tab_hardware: "Donanım",
     tab_maintenance: "Bakım",
+    tab_logs: "Açılış Logları",
     tab_history: "Geçmiş",
     tab_settings: "Ayarlar",
     filter_all: "Tüm Kontroller",
@@ -218,6 +227,9 @@ const TR: Strings = Strings {
     maint_tasks_title: "GÜVENLİ TEMİZLİK AKSİYONLARI",
     maint_nothing_to_clean: "Önbellekler ve loglar zaten temiz — şu an temizlenecek bir şey yok.",
     maint_cache_title: "EN BÜYÜK ~/.cache KLASÖRLERİ",
+    logs_show_filtered: "Filtrelenenleri Göster",
+    logs_hide_filtered: "Filtrelenenleri Gizle",
+    logs_empty: "Bu açılışta eylem gerektiren bir hata logu yok.",
 };
 
 pub fn tr(lang: Language) -> &'static Strings {

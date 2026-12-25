@@ -73,6 +73,56 @@ pub fn to_markdown(report: &DiagnosticReport, ignored_ids: &[String]) -> String 
     out
 }
 
+/// Generates a standalone, privacy-safe HTML diagnostic report.
+pub fn to_html(report: &DiagnosticReport, ignored_ids: &[String]) -> String {
+    let score = report.health_score(ignored_ids);
+    let counts = report.counts();
+    let mut rows = String::new();
+    for c in &report.checks {
+        if ignored_ids.iter().any(|id| id == &c.id) {
+            continue;
+        }
+        let cls = match c.severity {
+            Severity::Fail => "fail",
+            Severity::Warn => "warn",
+            Severity::Info => "info",
+            Severity::Pass => "pass",
+        };
+        let _ = writeln!(
+            rows,
+            "<div class=\"card {cls}\"><span class=\"badge {cls}\">{}</span> <strong>{}</strong><div class=\"summary\">{}</div></div>",
+            c.severity.label(),
+            escape_html(&c.title),
+            escape_html(&c.summary),
+        );
+    }
+
+    format!(
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>sysvet Report</title>\
+         <style>body{{font-family:system-ui,sans-serif;background:#09090b;color:#fafafa;max-width:920px;margin:32px auto;padding:0 16px}}\
+         .meta{{color:#a1a1aa;margin-bottom:20px}}.card{{background:#141418;border:1px solid #23232a;border-left:3px solid #22c55e;border-radius:8px;padding:12px 14px;margin-bottom:8px}}\
+         .card.warn{{border-left-color:#f59e0b}}.card.fail{{border-left-color:#f43f5e}}.card.info{{border-left-color:#60a5fa}}\
+         .badge{{font-size:11px;font-weight:700;padding:2px 6px;border-radius:4px;margin-right:8px}}\
+         .badge.pass{{background:#22c55e22;color:#22c55e}}.badge.warn{{background:#f59e0b22;color:#f59e0b}}.badge.fail{{background:#f43f5e22;color:#f43f5e}}.badge.info{{background:#60a5fa22;color:#60a5fa}}\
+         .summary{{color:#a1a1aa;font-size:13px;margin-top:4px}}</style></head><body>\
+         <h1>sysvet Diagnostic Report</h1>\
+         <div class=\"meta\">{} · kernel {} · Health Score: <strong>{score}/100</strong> ({} fail, {} warn, {} pass)</div>\
+         {rows}</body></html>",
+        escape_html(&report.system.distro_name),
+        escape_html(&report.system.kernel_version),
+        counts.fail,
+        counts.warn,
+        counts.pass,
+    )
+}
+
+fn escape_html(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

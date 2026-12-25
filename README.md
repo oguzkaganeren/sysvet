@@ -8,9 +8,11 @@ It is designed for rolling-release users (Arch Linux, CachyOS, EndeavourOS, etc.
 
 ![sysvet Overview](assets/screenshots/overview.png)
 
-![sysvet Boot Services Chart](assets/screenshots/boot_chart.png)
+![sysvet Hardware & Sensors](assets/screenshots/hardware.png)
 
-![sysvet Settings](assets/screenshots/settings.png)
+![sysvet Maintenance & Pre-Update](assets/screenshots/maintenance.png)
+
+![sysvet Boot Services Chart](assets/screenshots/boot_chart.png)
 
 ## Features
 
@@ -31,8 +33,8 @@ It is designed for rolling-release users (Arch Linux, CachyOS, EndeavourOS, etc.
 sysvet
 
 # Open directly on a specific tab
-# (overview, kernel, drivers, performance, storage, security, hygiene, packages, history, settings)
-sysvet --tab performance
+# (overview, kernel, drivers, performance, storage, security, hygiene, packages, hardware, maintenance, logs, history, settings)
+sysvet --tab hardware
 
 # Run as a lightweight background system tray icon
 sysvet --tray
@@ -41,6 +43,8 @@ sysvet --tray
 sysvet --check
 sysvet --check --json
 sysvet --check --markdown
+sysvet --export-html report.html
+sysvet --pre-update
 
 # On-demand deep checks & custom checks template
 sysvet --smart
