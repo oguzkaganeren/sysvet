@@ -1,9 +1,11 @@
 mod autostart;
 mod checks;
 mod cli;
+mod i18n;
 mod model;
 mod settings;
 mod snapshot;
+mod ui;
 
 use std::env;
 use std::process::ExitCode;
@@ -14,16 +16,22 @@ fn print_usage() {
     println!("sysvet — Linux system health & post-update diagnostics");
     println!();
     println!("Usage:");
-    println!("  sysvet --check           Run diagnostics and print a terminal summary");
-    println!("  sysvet --check --json    Run diagnostics and output JSON");
-    println!("  sysvet --check --notify  Run silently and send a desktop notification on issues");
+    println!("  sysvet                      Launch the desktop GUI");
+    println!("  sysvet --check              Run diagnostics and print a terminal summary");
+    println!("  sysvet --check --json       Run diagnostics and output JSON");
+    println!("  sysvet --check --notify     Run silently and send a desktop notification on issues");
     println!("  sysvet --enable-autostart   Enable post-boot health check on login");
     println!("  sysvet --disable-autostart  Disable post-boot health check on login");
-    println!("  sysvet --help            Show this help message");
+    println!("  sysvet --help               Show this help message");
 }
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
+
+    if args.is_empty() {
+        ui::run_gui();
+        return ExitCode::SUCCESS;
+    }
 
     if args.iter().any(|a| a == "-h" || a == "--help") {
         print_usage();
@@ -54,7 +62,7 @@ fn main() -> ExitCode {
 
     let json = args.iter().any(|a| a == "--json");
     let notify = args.iter().any(|a| a == "--notify");
-    let check_mode = args.iter().any(|a| a == "--check") || args.is_empty();
+    let check_mode = args.iter().any(|a| a == "--check") || json || notify;
 
     if check_mode {
         let report = checks::run_all_checks();

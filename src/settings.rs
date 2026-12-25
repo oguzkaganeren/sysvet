@@ -77,6 +77,15 @@ impl AppSettings {
     pub fn is_ignored(&self, check_id: &str) -> bool {
         self.ignored_checks.iter().any(|id| id == check_id)
     }
+
+    pub fn toggle_ignored(&mut self, check_id: &str) {
+        if let Some(pos) = self.ignored_checks.iter().position(|id| id == check_id) {
+            self.ignored_checks.remove(pos);
+        } else {
+            self.ignored_checks.push(check_id.to_string());
+            self.ignored_checks.sort();
+        }
+    }
 }
 
 #[cfg(test)]
