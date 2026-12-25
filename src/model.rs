@@ -27,7 +27,9 @@ impl Severity {
 pub enum Category {
     BootAndKernel,
     DriversAndHardware,
+    Performance,
     Storage,
+    Security,
     SystemHygiene,
     Packages,
 }
@@ -37,7 +39,9 @@ impl Category {
         match self {
             Category::BootAndKernel => "Boot & Kernel",
             Category::DriversAndHardware => "Drivers & Hardware",
+            Category::Performance => "Gaming & Performance",
             Category::Storage => "Storage",
+            Category::Security => "Security",
             Category::SystemHygiene => "System Hygiene",
             Category::Packages => "Packages",
         }

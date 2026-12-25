@@ -297,12 +297,28 @@ impl SysvetView {
                 category_icon(Category::DriversAndHardware),
             ),
             (
+                ActiveTab::Category(Category::Performance),
+                tab_label_with_count(
+                    i18n::category_label(lang, Category::Performance),
+                    self.category_issue_count(Category::Performance),
+                ),
+                category_icon(Category::Performance),
+            ),
+            (
                 ActiveTab::Category(Category::Storage),
                 tab_label_with_count(
                     i18n::category_label(lang, Category::Storage),
                     self.category_issue_count(Category::Storage),
                 ),
                 category_icon(Category::Storage),
+            ),
+            (
+                ActiveTab::Category(Category::Security),
+                tab_label_with_count(
+                    i18n::category_label(lang, Category::Security),
+                    self.category_issue_count(Category::Security),
+                ),
+                category_icon(Category::Security),
             ),
             (
                 ActiveTab::Category(Category::SystemHygiene),

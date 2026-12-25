@@ -1,5 +1,6 @@
 pub mod arch;
 pub mod drivers;
+pub mod gaming;
 pub mod hygiene;
 pub mod kernel;
 pub mod storage;
@@ -115,6 +116,7 @@ pub fn run_all_checks() -> DiagnosticReport {
         let h_kernel = s.spawn(|| kernel::run_checks(&system));
         let h_systemd = s.spawn(systemd::run_checks);
         let h_drivers = s.spawn(drivers::run_checks);
+        let h_gaming = s.spawn(gaming::run_checks);
         let h_storage = s.spawn(storage::run_checks);
         let h_hygiene = s.spawn(|| hygiene::run_checks(&system));
         let h_arch = s.spawn(|| {
@@ -126,7 +128,9 @@ pub fn run_all_checks() -> DiagnosticReport {
         });
 
         let mut all = Vec::new();
-        for handle in [h_kernel, h_systemd, h_drivers, h_storage, h_hygiene, h_arch] {
+        for handle in [
+            h_kernel, h_systemd, h_drivers, h_gaming, h_storage, h_hygiene, h_arch,
+        ] {
             if let Ok(mut part) = handle.join() {
                 all.append(&mut part);
             }

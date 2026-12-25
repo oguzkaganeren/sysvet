@@ -6,13 +6,18 @@ use crate::checks::run_cmd;
 use crate::model::{Category, CheckResult, Severity, SystemInfo};
 
 pub fn run_checks(system: &SystemInfo) -> Vec<CheckResult> {
-    vec![
+    let mut results = vec![
         check_kernel_reboot_pending(system),
         check_kernel_taint(),
         check_boot_journal_errors(),
         check_missing_firmware(),
         check_boot_coredumps(),
-    ]
+        check_usb_errors(),
+    ];
+    if let Some(diff_check) = check_previous_boot_log_diff() {
+        results.push(diff_check);
+    }
+    results
 }
 
 fn check_kernel_reboot_pending(system: &SystemInfo) -> CheckResult {
@@ -473,6 +478,136 @@ pub fn parse_coredump_list(output: &str) -> Vec<String> {
             Some(name.to_string())
         })
         .collect()
+}
+
+fn check_previous_boot_log_diff() -> Option<CheckResult> {
+    let prev = run_cmd(
+        "journalctl",
+        &["-b", "-1", "-p", "0..3", "--no-pager", "-q", "-o", "short-monotonic"],
+    )?;
+    if !prev.success {
+        return None;
+    }
+    let curr = run_cmd(
+        "journalctl",
+        &["-b", "0", "-p", "0..3", "--no-pager", "-q", "-o", "short-monotonic"],
+    )?;
+    if !curr.success {
+        return None;
+    }
+
+    let prev_lines: Vec<&str> = prev.stdout.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    let curr_lines: Vec<&str> = curr.stdout.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+
+    let prev_triage = triage_journal_lines(&prev_lines);
+    let curr_triage = triage_journal_lines(&curr_lines);
+
+    let prev_sigs: std::collections::HashSet<&str> = prev_triage
+        .critical
+        .iter()
+        .chain(prev_triage.minor.iter())
+        .map(|(m, _)| m.as_str())
+        .collect();
+
+    let new_crit: Vec<String> = curr_triage
+        .critical
+        .iter()
+        .filter(|(m, _)| !prev_sigs.contains(m.as_str()))
+        .map(|(m, c)| format!("[NEW CRITICAL] (x{c}) {m}"))
+        .collect();
+
+    let new_minor: Vec<String> = curr_triage
+        .minor
+        .iter()
+        .filter(|(m, _)| !prev_sigs.contains(m.as_str()))
+        .map(|(m, c)| format!("[NEW] (x{c}) {m}"))
+        .collect();
+
+    if new_crit.is_empty() && new_minor.is_empty() {
+        Some(CheckResult::new(
+            "kernel.boot_log_diff",
+            Category::BootAndKernel,
+            Severity::Pass,
+            "No new boot errors compared to previous boot",
+            "journalctl -b 0 introduced 0 new error signatures vs -b -1",
+        ))
+    } else if !new_crit.is_empty() {
+        let mut details = new_crit.clone();
+        details.extend(new_minor.iter().take(10).cloned());
+        Some(
+            CheckResult::new(
+                "kernel.boot_log_diff",
+                Category::BootAndKernel,
+                Severity::Fail,
+                format!("{} brand-new critical error(s) appeared this boot", new_crit.len()),
+                "These critical errors were not present in your previous boot (-b -1)",
+            )
+            .with_details(details.join("\n"))
+            .with_fix(
+                "A recent kernel or driver update likely introduced these errors. Compare logs across boots.",
+                Some("journalctl -b 0 -p 0..3 --no-pager"),
+            ),
+        )
+    } else {
+        Some(
+            CheckResult::new(
+                "kernel.boot_log_diff",
+                Category::BootAndKernel,
+                Severity::Info,
+                format!("{} new non-critical log signature(s) since previous boot", new_minor.len()),
+                "No new critical kernel/hardware errors compared to -b -1",
+            )
+            .with_details(new_minor.into_iter().take(15).collect::<Vec<_>>().join("\n")),
+        )
+    }
+}
+
+fn check_usb_errors() -> CheckResult {
+    let Some(out) = run_cmd("journalctl", &["-b", "-k", "--no-pager", "-q"]) else {
+        return CheckResult::new(
+            "kernel.usb_errors",
+            Category::DriversAndHardware,
+            Severity::Info,
+            "USB error check unavailable",
+            "Could not inspect kernel boot log",
+        );
+    };
+
+    let hits: Vec<String> = out
+        .stdout
+        .lines()
+        .filter(|l| {
+            let low = l.to_lowercase();
+            low.contains("over-current")
+                || low.contains("overcurrent")
+                || low.contains("device descriptor read/64, error")
+                || low.contains("unable to enumerate usb device")
+        })
+        .map(|l| l.trim().to_string())
+        .collect();
+
+    if hits.is_empty() {
+        CheckResult::new(
+            "kernel.usb_errors",
+            Category::DriversAndHardware,
+            Severity::Pass,
+            "No USB over-current or enumeration errors",
+            "All USB ports and hubs enumerated cleanly",
+        )
+    } else {
+        CheckResult::new(
+            "kernel.usb_errors",
+            Category::DriversAndHardware,
+            Severity::Warn,
+            format!("{} USB port/enumeration error(s) in boot log", hits.len()),
+            "A USB cable, hub, or peripheral may be drawing too much power or failing to enumerate",
+        )
+        .with_details(hits.into_iter().take(12).collect::<Vec<_>>().join("\n"))
+        .with_fix(
+            "Try unplugging suspect USB hubs/cables or moving high-power devices to rear motherboard ports.",
+            Some("journalctl -b -k | grep -i usb"),
+        )
+    }
 }
 
 #[cfg(test)]

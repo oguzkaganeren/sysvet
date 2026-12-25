@@ -73,9 +73,11 @@ pub fn category_icon(category: Category) -> IconName {
     match category {
         Category::BootAndKernel => IconName::Cpu,
         Category::DriversAndHardware => IconName::Gpu,
+        Category::Performance => IconName::Zap,
         Category::Storage => IconName::Layers,
+        Category::Security => IconName::Power,
         Category::SystemHygiene => IconName::Sparkles,
-        Category::Packages => IconName::Zap,
+        Category::Packages => IconName::Activity,
     }
 }
 

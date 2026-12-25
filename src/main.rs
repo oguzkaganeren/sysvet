@@ -46,7 +46,11 @@ fn parse_tab_arg(args: &[String]) -> Option<ui::ActiveTab> {
                 "drivers" | "hardware" => {
                     Some(ui::ActiveTab::Category(model::Category::DriversAndHardware))
                 }
+                "performance" | "gaming" => {
+                    Some(ui::ActiveTab::Category(model::Category::Performance))
+                }
                 "storage" => Some(ui::ActiveTab::Category(model::Category::Storage)),
+                "security" => Some(ui::ActiveTab::Category(model::Category::Security)),
                 "hygiene" => Some(ui::ActiveTab::Category(model::Category::SystemHygiene)),
                 "packages" => Some(ui::ActiveTab::Category(model::Category::Packages)),
                 "history" => Some(ui::ActiveTab::History),

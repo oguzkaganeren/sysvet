@@ -174,12 +174,16 @@ pub fn category_label(lang: Language, category: Category) -> &'static str {
     match (lang, category) {
         (Language::En, Category::BootAndKernel) => "Boot & Kernel",
         (Language::En, Category::DriversAndHardware) => "Drivers",
+        (Language::En, Category::Performance) => "Performance",
         (Language::En, Category::Storage) => "Storage",
+        (Language::En, Category::Security) => "Security",
         (Language::En, Category::SystemHygiene) => "Hygiene",
         (Language::En, Category::Packages) => "Packages",
         (Language::Tr, Category::BootAndKernel) => "Açılış & Çekirdek",
         (Language::Tr, Category::DriversAndHardware) => "Sürücüler",
+        (Language::Tr, Category::Performance) => "Performans",
         (Language::Tr, Category::Storage) => "Depolama",
+        (Language::Tr, Category::Security) => "Güvenlik",
         (Language::Tr, Category::SystemHygiene) => "Sistem Hijyeni",
         (Language::Tr, Category::Packages) => "Paketler",
     }

@@ -9,6 +9,8 @@ pub fn run_checks() -> Vec<CheckResult> {
         check_boot_partition_space(),
         check_readonly_mounts(),
         check_ssd_trim(),
+        check_snapshot_readiness(),
+        check_system_cleanup(),
     ];
     if let Some(btrfs) = check_btrfs_device_stats() {
         results.push(btrfs);
@@ -350,6 +352,139 @@ pub fn parse_btrfs_device_errors(output: &str) -> Vec<String> {
             }
         })
         .collect()
+}
+
+fn check_snapshot_readiness() -> CheckResult {
+    let has_snapper = run_cmd("which", &["snapper"]).is_some_and(|o| o.success);
+    let has_timeshift = run_cmd("which", &["timeshift"]).is_some_and(|o| o.success);
+    let has_limine_snapper = std::path::Path::new("/etc/limine-snapper-sync.conf").exists()
+        || run_cmd("systemctl", &["is-enabled", "limine-snapper-sync.service"])
+            .is_some_and(|o| o.stdout.trim() == "enabled");
+
+    let mut tools = Vec::new();
+    if has_snapper {
+        tools.push("snapper");
+    }
+    if has_timeshift {
+        tools.push("timeshift");
+    }
+    if has_limine_snapper {
+        tools.push("limine-snapper-sync");
+    }
+
+    if tools.is_empty() {
+        CheckResult::new(
+            "storage.snapshots",
+            Category::Storage,
+            Severity::Info,
+            "No system snapshot tool detected",
+            "Snapper or Timeshift makes rolling back a broken update effortless",
+        )
+        .with_fix(
+            "Consider configuring Snapper (on Btrfs) or Timeshift before major kernel upgrades.",
+            Some("sudo pacman -S snapper"),
+        )
+    } else {
+        CheckResult::new(
+            "storage.snapshots",
+            Category::Storage,
+            Severity::Pass,
+            format!("Rollback snapshot tool available ({})", tools.join(", ")),
+            "System snapshot tooling is installed for safe update rollbacks",
+        )
+    }
+}
+
+fn check_system_cleanup() -> CheckResult {
+    let mut items = Vec::new();
+    let mut bloat_mb: u64 = 0;
+
+    if let Some(out) = run_cmd("journalctl", &["--disk-usage"])
+        && let Some(mb) = parse_journal_disk_mb(&out.stdout)
+    {
+        items.push(format!("systemd journal: {mb} MiB"));
+        if mb >= 1024 {
+            bloat_mb += mb;
+        }
+    }
+
+    if let Some(coredump_mb) = dir_size_mb(std::path::Path::new("/var/lib/systemd/coredump"))
+        && coredump_mb > 0
+    {
+        items.push(format!("coredumps: {coredump_mb} MiB"));
+        if coredump_mb >= 256 {
+            bloat_mb += coredump_mb;
+        }
+    }
+
+    if let Some(cache_dir) = dirs::cache_dir()
+        && let Some(cache_mb) = shallow_dir_size_mb(&cache_dir)
+    {
+        items.push(format!("~/.cache: ~{cache_mb} MiB"));
+        if cache_mb >= 4096 {
+            bloat_mb += cache_mb;
+        }
+    }
+
+    if bloat_mb >= 2048 {
+        CheckResult::new(
+            "storage.cleanup",
+            Category::Storage,
+            Severity::Warn,
+            format!("Significant reclaimable cache/log space (~{:.1} GiB)", bloat_mb as f64 / 1024.0),
+            items.join(" | "),
+        )
+        .with_fix(
+            "Vacuum old systemd journal logs to keep disk usage lean.",
+            Some("sudo journalctl --vacuum-size=250M"),
+        )
+    } else {
+        CheckResult::new(
+            "storage.cleanup",
+            Category::Storage,
+            Severity::Pass,
+            "System logs and caches are lean",
+            if items.is_empty() {
+                "No excessive log or cache growth detected".to_string()
+            } else {
+                items.join(" | ")
+            },
+        )
+    }
+}
+
+pub fn parse_journal_disk_mb(output: &str) -> Option<u64> {
+    // Example: "Archived and active journals take up 412.5M in the file system."
+    for tok in output.split_whitespace() {
+        let clean = tok.trim_end_matches('.');
+        if let Some(g) = clean.strip_suffix('G')
+            && let Ok(v) = g.parse::<f64>()
+        {
+            return Some((v * 1024.0) as u64);
+        }
+        if let Some(m) = clean.strip_suffix('M')
+            && let Ok(v) = m.parse::<f64>()
+        {
+            return Some(v as u64);
+        }
+    }
+    None
+}
+
+fn dir_size_mb(path: &std::path::Path) -> Option<u64> {
+    let entries = fs::read_dir(path).ok()?;
+    let bytes: u64 = entries
+        .flatten()
+        .filter_map(|e| e.metadata().ok())
+        .filter(|m| m.is_file())
+        .map(|m| m.len())
+        .sum();
+    Some(bytes / (1024 * 1024))
+}
+
+fn shallow_dir_size_mb(path: &std::path::Path) -> Option<u64> {
+    let out = run_cmd("du", &["-sm", path.to_str()?])?;
+    out.stdout.split_whitespace().next()?.parse::<u64>().ok()
 }
 
 #[cfg(test)]
