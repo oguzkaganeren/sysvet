@@ -9,6 +9,7 @@ use gpui_kit::{
 };
 
 use crate::i18n;
+use crate::maintenance::{MaintenanceTask, format_mb};
 use crate::ui::SysvetView;
 use crate::ui::theme::palette;
 
@@ -106,114 +107,43 @@ pub fn render_maintenance(
                 ),
         );
 
-    let mut tasks_section = v_flex().w_full().gap_2().child(
-        div()
-            .text_xs()
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(p.text_dim)
-            .child(s.maint_tasks_title),
-    );
-
-    if maint.tasks.is_empty() {
-        tasks_section = tasks_section.child(
-            div()
-                .w_full()
-                .p_4()
-                .rounded_lg()
-                .bg(p.surface)
-                .border_1()
-                .border_color(p.border)
-                .text_xs()
-                .text_color(p.text_muted)
-                .child(s.maint_nothing_to_clean),
-        );
+    let sys_header = if maint.total_reclaimable_mb > 0 {
+        format!(
+            "{}  ·  ~{} reclaimable",
+            s.maint_tasks_title,
+            format_mb(maint.total_reclaimable_mb)
+        )
     } else {
-        for (idx, task) in maint.tasks.iter().enumerate() {
-            let cmd_run = task.command.clone();
-            let cmd_copy = task.command.clone();
-            tasks_section = tasks_section.child(
-                h_flex()
-                    .w_full()
-                    .flex_wrap()
-                    .items_center()
-                    .justify_between()
-                    .gap_3()
-                    .p_3()
-                    .rounded_lg()
-                    .bg(p.surface)
-                    .border_1()
-                    .border_color(p.border)
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .gap_0p5()
-                            .child(
-                                h_flex()
-                                    .items_center()
-                                    .gap_2()
-                                    .child(
-                                        div()
-                                            .text_sm()
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(p.text)
-                                            .child(task.title.clone()),
-                                    )
-                                    .child(
-                                        div()
-                                            .px_2()
-                                            .py_0p5()
-                                            .rounded_sm()
-                                            .bg(p.surface_code)
-                                            .border_1()
-                                            .border_color(p.border)
-                                            .text_xs()
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .text_color(p.accent)
-                                            .child(task.size_label.clone()),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(p.text_muted)
-                                    .child(task.description.clone()),
-                            ),
-                    )
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .gap_1()
-                            .child(
-                                Button::new(("maint-run", idx))
-                                    .xsmall()
-                                    .primary()
-                                    .icon(IconName::Play)
-                                    .label(s.run_in_terminal)
-                                    .on_click(cx.listener(move |view, _, window, cx| {
-                                        view.run_fix_in_terminal(&cmd_run, window, cx);
-                                    })),
-                            )
-                            .child(
-                                Button::new(("maint-copy", idx))
-                                    .xsmall()
-                                    .ghost()
-                                    .icon(IconName::Copy)
-                                    .label(s.copy_cmd)
-                                    .on_click(cx.listener(move |view, _, window, cx| {
-                                        view.copy_command(&cmd_copy, window, cx);
-                                    })),
-                            ),
-                    ),
-            );
-        }
-    }
+        s.maint_tasks_title.to_string()
+    };
 
     let mut page = v_flex()
         .w_full()
         .gap_4()
         .child(pre_update_card)
-        .child(tasks_section);
+        .child(render_task_group(
+            "sys",
+            &sys_header,
+            &maint.system_tasks,
+            s.maint_nothing_to_clean,
+            s.run_in_terminal,
+            s.copy_cmd,
+            p,
+            cx,
+        ));
+
+    if !maint.dev_tasks.is_empty() {
+        page = page.child(render_task_group(
+            "dev",
+            s.maint_dev_title,
+            &maint.dev_tasks,
+            s.maint_nothing_to_clean,
+            s.run_in_terminal,
+            s.copy_cmd,
+            p,
+            cx,
+        ));
+    }
 
     if !maint.top_caches.is_empty() {
         let max_mb = maint
@@ -241,11 +171,6 @@ pub fn render_maintenance(
             )
             .children(maint.top_caches.iter().map(|entry| {
                 let ratio = (entry.size_mb as f32 / max_mb as f32).clamp(0.04, 1.0);
-                let size_str = if entry.size_mb >= 1024 {
-                    format!("{:.1} GiB", entry.size_mb as f64 / 1024.0)
-                } else {
-                    format!("{} MiB", entry.size_mb)
-                };
                 v_flex()
                     .w_full()
                     .gap_1()
@@ -260,7 +185,12 @@ pub fn render_maintenance(
                                     .text_color(p.text)
                                     .child(format!("~/.cache/{}", entry.name)),
                             )
-                            .child(div().text_xs().text_color(p.text_muted).child(size_str)),
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(p.text_muted)
+                                    .child(format_mb(entry.size_mb)),
+                            ),
                     )
                     .child(
                         div()
@@ -279,4 +209,124 @@ pub fn render_maintenance(
     }
 
     page
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_task_group(
+    id_prefix: &'static str,
+    title: &str,
+    tasks: &[MaintenanceTask],
+    empty_label: &'static str,
+    run_label: &'static str,
+    copy_label: &'static str,
+    p: crate::ui::theme::Palette,
+    cx: &mut Context<SysvetView>,
+) -> impl IntoElement {
+    let mut section = v_flex().w_full().gap_2().child(
+        div()
+            .text_xs()
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(p.text_dim)
+            .child(title.to_string()),
+    );
+
+    if tasks.is_empty() {
+        return section.child(
+            div()
+                .w_full()
+                .p_4()
+                .rounded_lg()
+                .bg(p.surface)
+                .border_1()
+                .border_color(p.border)
+                .text_xs()
+                .text_color(p.text_muted)
+                .child(empty_label),
+        );
+    }
+
+    for (idx, task) in tasks.iter().enumerate() {
+        let cmd_run = task.command.clone();
+        let cmd_copy = task.command.clone();
+        let run_id = format!("{id_prefix}-run-{idx}");
+        let copy_id = format!("{id_prefix}-copy-{idx}");
+
+        section = section.child(
+            h_flex()
+                .w_full()
+                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .gap_3()
+                .p_3()
+                .rounded_lg()
+                .bg(p.surface)
+                .border_1()
+                .border_color(p.border)
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_0p5()
+                        .child(
+                            h_flex()
+                                .items_center()
+                                .gap_2()
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(p.text)
+                                        .child(task.title.clone()),
+                                )
+                                .child(
+                                    div()
+                                        .px_2()
+                                        .py_0p5()
+                                        .rounded_sm()
+                                        .bg(p.surface_code)
+                                        .border_1()
+                                        .border_color(p.border)
+                                        .text_xs()
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(p.accent)
+                                        .child(task.size_label.clone()),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(p.text_muted)
+                                .child(task.description.clone()),
+                        ),
+                )
+                .child(
+                    h_flex()
+                        .items_center()
+                        .gap_1()
+                        .child(
+                            Button::new(SharedString::from(run_id))
+                                .xsmall()
+                                .primary()
+                                .icon(IconName::Play)
+                                .label(run_label)
+                                .on_click(cx.listener(move |view, _, window, cx| {
+                                    view.run_fix_in_terminal(&cmd_run, window, cx);
+                                })),
+                        )
+                        .child(
+                            Button::new(SharedString::from(copy_id))
+                                .xsmall()
+                                .ghost()
+                                .icon(IconName::Copy)
+                                .label(copy_label)
+                                .on_click(cx.listener(move |view, _, window, cx| {
+                                    view.copy_command(&cmd_copy, window, cx);
+                                })),
+                        ),
+                ),
+        );
+    }
+
+    section
 }

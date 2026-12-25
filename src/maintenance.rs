@@ -17,6 +17,7 @@ pub struct MaintenanceTask {
     pub title: String,
     pub description: String,
     pub size_label: String,
+    pub reclaimable_mb: u64,
     pub command: String,
 }
 
@@ -29,18 +30,29 @@ pub struct CacheDirEntry {
 #[derive(Debug, Clone)]
 pub struct MaintenanceSnapshot {
     pub pre_update: PreUpdateGate,
-    pub tasks: Vec<MaintenanceTask>,
+    pub system_tasks: Vec<MaintenanceTask>,
+    pub dev_tasks: Vec<MaintenanceTask>,
     pub top_caches: Vec<CacheDirEntry>,
+    pub total_reclaimable_mb: u64,
 }
 
 pub fn collect_maintenance(report: &DiagnosticReport) -> MaintenanceSnapshot {
     let pre_update = build_pre_update_gate(report);
-    let tasks = collect_maintenance_tasks(report);
+    let system_tasks = collect_system_tasks(report);
+    let dev_tasks = collect_dev_tasks();
     let top_caches = collect_top_user_caches(5);
+    let total_reclaimable_mb = system_tasks
+        .iter()
+        .chain(dev_tasks.iter())
+        .map(|t| t.reclaimable_mb)
+        .sum();
+
     MaintenanceSnapshot {
         pre_update,
-        tasks,
+        system_tasks,
+        dev_tasks,
         top_caches,
+        total_reclaimable_mb,
     }
 }
 
@@ -123,20 +135,43 @@ fn build_pre_update_gate(report: &DiagnosticReport) -> PreUpdateGate {
     }
 }
 
-fn collect_maintenance_tasks(report: &DiagnosticReport) -> Vec<MaintenanceTask> {
+fn collect_system_tasks(report: &DiagnosticReport) -> Vec<MaintenanceTask> {
     let mut tasks = Vec::new();
 
     if report.system.is_arch_based {
-        if let Some(gib) = dir_bytes(Path::new("/var/cache/pacman/pkg"))
-            .map(|b| b as f64 / (1024.0 * 1024.0 * 1024.0))
-            && gib >= 0.5
+        if let Some(mb) = dir_size_mb_flat(Path::new("/var/cache/pacman/pkg"))
+            && mb >= 256
         {
             tasks.push(MaintenanceTask {
                 title: "Clean Pacman package cache".into(),
-                description: "Keep only the last 2 versions of downloaded packages with paccache.".into(),
-                size_label: format!("{gib:.1} GiB"),
-                command: "sudo paccache -rk2".into(),
+                description: "Keep last 2 package versions and prune uninstalled packages (paccache -rk2 && -ruk0).".into(),
+                size_label: format_mb(mb),
+                reclaimable_mb: mb,
+                command: "sudo paccache -rk2 && sudo paccache -ruk0".into(),
             });
+        }
+
+        // AUR helper caches (paru, yay, pikaur, trizen) inspired by maclean
+        if let Some(cache_dir) = dirs::cache_dir() {
+            for (helper, cmd) in [
+                ("paru", "paru -Sc --noconfirm"),
+                ("yay", "yay -Sc --noconfirm"),
+                ("pikaur", "rm -rf ~/.cache/pikaur/build/*"),
+                ("trizen", "trizen -Sc --noconfirm"),
+            ] {
+                let helper_dir = cache_dir.join(helper);
+                if let Some(mb) = du_size_mb(&helper_dir)
+                    && mb >= 32
+                {
+                    tasks.push(MaintenanceTask {
+                        title: format!("Clean {helper} AUR build cache"),
+                        description: format!("Remove old downloaded AUR build artifacts in ~/.cache/{helper}."),
+                        size_label: format_mb(mb),
+                        reclaimable_mb: mb,
+                        command: cmd.to_string(),
+                    });
+                }
+            }
         }
 
         if let Some(out) = run_cmd("pacman", &["-Qdtq"]) {
@@ -146,34 +181,78 @@ fn collect_maintenance_tasks(report: &DiagnosticReport) -> Vec<MaintenanceTask> 
                     title: "Remove orphan packages".into(),
                     description: "Remove dependency packages that are no longer required by any installed app.".into(),
                     size_label: format!("{count} pkg(s)"),
+                    reclaimable_mb: 0,
                     command: "sudo pacman -Rns $(pacman -Qdtq)".into(),
                 });
             }
+        }
+
+        if let Some(pacnew_check) = report.checks.iter().find(|c| c.id == "arch.pacnew")
+            && pacnew_check.severity >= Severity::Warn
+        {
+            tasks.push(MaintenanceTask {
+                title: "Review & merge .pacnew configs".into(),
+                description: "Inspect configuration files left behind by recent package updates.".into(),
+                size_label: "pacdiff".into(),
+                reclaimable_mb: 0,
+                command: "sudo DIFFPROG='diff -u' pacdiff".into(),
+            });
         }
     }
 
     if let Some(out) = run_cmd("journalctl", &["--disk-usage"])
         && let Some(mb) = parse_journal_disk_mb(&out.stdout)
-        && mb >= 50
+        && mb >= 40
     {
         tasks.push(MaintenanceTask {
-            title: "Vacuum old systemd journal logs".into(),
-            description: "Shrink archived system logs to a lean 250 MiB cap.".into(),
-            size_label: format!("{mb} MiB"),
-            command: "sudo journalctl --vacuum-size=250M".into(),
+            title: "Rotate & vacuum systemd journal logs".into(),
+            description: "Rotate logs and remove archived entries older than 2 weeks.".into(),
+            size_label: format_mb(mb),
+            reclaimable_mb: mb.saturating_sub(20),
+            command: "sudo journalctl --rotate --vacuum-time=2weeks".into(),
         });
     }
 
-    if let Some(bytes) = dir_bytes(Path::new("/var/lib/systemd/coredump"))
-        && bytes >= 10 * 1024 * 1024
+    if let Some(mb) = dir_size_mb_flat(Path::new("/var/lib/systemd/coredump"))
+        && mb >= 10
     {
-        let mb = bytes / (1024 * 1024);
         tasks.push(MaintenanceTask {
             title: "Clear old crash coredumps".into(),
             description: "Remove saved application crash dumps from /var/lib/systemd/coredump.".into(),
-            size_label: format!("{mb} MiB"),
+            size_label: format_mb(mb),
+            reclaimable_mb: mb,
             command: "sudo rm -f /var/lib/systemd/coredump/*".into(),
         });
+    }
+
+    if let Some(cache_dir) = dirs::cache_dir() {
+        let thumbs = cache_dir.join("thumbnails");
+        if let Some(mb) = du_size_mb(&thumbs)
+            && mb >= 25
+        {
+            tasks.push(MaintenanceTask {
+                title: "Prune old thumbnail cache".into(),
+                description: "Delete cached thumbnails in ~/.cache/thumbnails not modified in 14+ days.".into(),
+                size_label: format_mb(mb),
+                reclaimable_mb: mb,
+                command: "find ~/.cache/thumbnails -type f -mtime +14 -delete".into(),
+            });
+        }
+    }
+
+    if let Some(data_dir) = dirs::data_local_dir() {
+        let trash = data_dir.join("Trash/files");
+        if let Some(mb) = du_size_mb(&trash)
+            && mb >= 20
+        {
+            tasks.push(MaintenanceTask {
+                title: "Empty user Trash".into(),
+                description: "Permanently remove files sitting in ~/.local/share/Trash.".into(),
+                size_label: format_mb(mb),
+                reclaimable_mb: mb,
+                command: "rm -rf ~/.local/share/Trash/files/* ~/.local/share/Trash/info/*".into(),
+            });
+        }
     }
 
     if run_cmd("which", &["flatpak"]).is_some_and(|o| o.success) {
@@ -181,6 +260,7 @@ fn collect_maintenance_tasks(report: &DiagnosticReport) -> Vec<MaintenanceTask> 
             title: "Remove unused Flatpak runtimes".into(),
             description: "Clean up old Flatpak SDKs and runtimes no longer needed by installed apps.".into(),
             size_label: "Flatpak".into(),
+            reclaimable_mb: 0,
             command: "flatpak uninstall --unused".into(),
         });
     }
@@ -188,7 +268,101 @@ fn collect_maintenance_tasks(report: &DiagnosticReport) -> Vec<MaintenanceTask> 
     tasks
 }
 
-fn dir_bytes(path: &Path) -> Option<u64> {
+fn collect_dev_tasks() -> Vec<MaintenanceTask> {
+    let mut tasks = Vec::new();
+    let Some(home) = dirs::home_dir() else {
+        return tasks;
+    };
+    let cache_dir = dirs::cache_dir().unwrap_or_else(|| home.join(".cache"));
+
+    // Cargo registry cache
+    let cargo_cache = home.join(".cargo/registry/cache");
+    if let Some(mb) = du_size_mb(&cargo_cache)
+        && mb >= 64
+    {
+        tasks.push(MaintenanceTask {
+            title: "Clean Rust Cargo registry cache".into(),
+            description: "Remove downloaded crate archives in ~/.cargo/registry/cache (re-downloaded on demand).".into(),
+            size_label: format_mb(mb),
+            reclaimable_mb: mb,
+            command: "rm -rf ~/.cargo/registry/cache/*".into(),
+        });
+    }
+
+    // Go build cache
+    let go_cache = cache_dir.join("go-build");
+    if let Some(mb) = du_size_mb(&go_cache)
+        && mb >= 64
+    {
+        tasks.push(MaintenanceTask {
+            title: "Clean Go build cache".into(),
+            description: "Clear Go compiler build artifacts via go clean -cache.".into(),
+            size_label: format_mb(mb),
+            reclaimable_mb: mb,
+            command: "go clean -cache".into(),
+        });
+    }
+
+    // npm cache
+    let npm_cache = home.join(".npm");
+    if let Some(mb) = du_size_mb(&npm_cache)
+        && mb >= 64
+    {
+        tasks.push(MaintenanceTask {
+            title: "Clean npm cache".into(),
+            description: "Clear cached npm tarballs in ~/.npm.".into(),
+            size_label: format_mb(mb),
+            reclaimable_mb: mb,
+            command: "npm cache clean --force".into(),
+        });
+    }
+
+    // pip cache
+    let pip_cache = cache_dir.join("pip");
+    if let Some(mb) = du_size_mb(&pip_cache)
+        && mb >= 64
+    {
+        tasks.push(MaintenanceTask {
+            title: "Clean Python pip cache".into(),
+            description: "Purge cached wheel and source downloads in ~/.cache/pip.".into(),
+            size_label: format_mb(mb),
+            reclaimable_mb: mb,
+            command: "pip cache purge".into(),
+        });
+    }
+
+    // Gradle cache
+    let gradle_cache = home.join(".gradle/caches");
+    if let Some(mb) = du_size_mb(&gradle_cache)
+        && mb >= 128
+    {
+        tasks.push(MaintenanceTask {
+            title: "Clean Gradle caches".into(),
+            description: "Remove cached Gradle build dependencies in ~/.gradle/caches.".into(),
+            size_label: format_mb(mb),
+            reclaimable_mb: mb,
+            command: "rm -rf ~/.gradle/caches/*".into(),
+        });
+    }
+
+    // Docker
+    if run_cmd("which", &["docker"]).is_some_and(|o| o.success)
+        && run_cmd("systemctl", &["is-active", "docker.service"])
+            .is_some_and(|o| o.stdout.trim() == "active")
+    {
+        tasks.push(MaintenanceTask {
+            title: "Prune unused Docker data".into(),
+            description: "Remove stopped containers, dangling images, and unused build cache.".into(),
+            size_label: "Docker".into(),
+            reclaimable_mb: 0,
+            command: "docker system prune".into(),
+        });
+    }
+
+    tasks
+}
+
+fn dir_size_mb_flat(path: &Path) -> Option<u64> {
     let entries = fs::read_dir(path).ok()?;
     let bytes: u64 = entries
         .flatten()
@@ -196,7 +370,23 @@ fn dir_bytes(path: &Path) -> Option<u64> {
         .filter(|m| m.is_file())
         .map(|m| m.len())
         .sum();
-    Some(bytes)
+    Some(bytes / (1024 * 1024))
+}
+
+fn du_size_mb(path: &Path) -> Option<u64> {
+    if !path.exists() {
+        return None;
+    }
+    let out = run_cmd("du", &["-sm", path.to_str()?])?;
+    out.stdout.split_whitespace().next()?.parse::<u64>().ok()
+}
+
+pub fn format_mb(mb: u64) -> String {
+    if mb >= 1024 {
+        format!("{:.1} GiB", mb as f64 / 1024.0)
+    } else {
+        format!("{mb} MiB")
+    }
 }
 
 fn collect_top_user_caches(limit: usize) -> Vec<CacheDirEntry> {

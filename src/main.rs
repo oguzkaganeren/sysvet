@@ -3,7 +3,6 @@ mod autostart;
 mod checks;
 mod cli;
 mod custom_checks;
-mod hardware;
 mod i18n;
 mod maintenance;
 mod model;
@@ -61,7 +60,6 @@ fn parse_tab_arg(args: &[String]) -> Option<ui::ActiveTab> {
                 "security" => Some(ui::ActiveTab::Category(model::Category::Security)),
                 "hygiene" => Some(ui::ActiveTab::Category(model::Category::SystemHygiene)),
                 "packages" => Some(ui::ActiveTab::Category(model::Category::Packages)),
-                "hardware" => Some(ui::ActiveTab::Hardware),
                 "maintenance" | "pre-update" => Some(ui::ActiveTab::Maintenance),
                 "logs" => Some(ui::ActiveTab::Logs),
                 "history" => Some(ui::ActiveTab::History),

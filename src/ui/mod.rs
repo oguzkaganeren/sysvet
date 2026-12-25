@@ -1,6 +1,5 @@
 mod boot_chart;
 mod cards;
-mod hardware_view;
 mod header;
 mod history_view;
 mod logs_view;
@@ -27,7 +26,6 @@ use gpui_kit::{
 use crate::arch_news;
 use crate::autostart;
 use crate::checks;
-use crate::hardware::{self, HardwareSnapshot};
 use crate::i18n;
 use crate::maintenance::{self, MaintenanceSnapshot};
 use crate::model::{Category, DiagnosticReport, Severity};
@@ -42,7 +40,6 @@ use crate::ui::theme::{category_icon, palette};
 pub enum ActiveTab {
     Overview,
     Category(Category),
-    Hardware,
     Maintenance,
     Logs,
     History,
@@ -89,7 +86,6 @@ pub fn run_gui(initial_tab: ActiveTab) {
 
 pub struct SysvetView {
     pub report: Option<DiagnosticReport>,
-    pub hardware: Option<HardwareSnapshot>,
     pub maintenance: Option<MaintenanceSnapshot>,
     pub boot_logs: Vec<checks::kernel::BootLogEntry>,
     pub show_benign_logs: bool,
@@ -125,7 +121,6 @@ impl SysvetView {
 
         let mut view = Self {
             report: None,
-            hardware: None,
             maintenance: None,
             boot_logs: Vec::new(),
             show_benign_logs: false,
@@ -154,20 +149,18 @@ impl SysvetView {
         cx.notify();
 
         cx.spawn(async move |this, cx| {
-            let (report, hardware, maintenance, boot_logs, history) = cx
+            let (report, maintenance, boot_logs, history) = cx
                 .background_executor()
                 .spawn(async {
                     let report = checks::run_all_checks();
-                    let hardware = hardware::collect_hardware_snapshot();
                     let maintenance = maintenance::collect_maintenance(&report);
                     let boot_logs = checks::kernel::collect_boot_log_entries();
                     let history = snapshot::load_history();
-                    (report, hardware, maintenance, boot_logs, history)
+                    (report, maintenance, boot_logs, history)
                 })
                 .await;
             let _ = this.update(cx, |view, cx| {
                 view.report = Some(report);
-                view.hardware = Some(hardware);
                 view.maintenance = Some(maintenance);
                 view.boot_logs = boot_logs;
                 view.history = history;
@@ -495,18 +488,6 @@ impl SysvetView {
                             .child(s.sidebar_tools),
                     )
                     .child(sidebar_nav_item(
-                        "nav-hardware",
-                        s.tab_hardware,
-                        IconName::Cpu,
-                        self.active_tab == ActiveTab::Hardware,
-                        None,
-                        p,
-                        cx.listener(|view, _, _, cx| {
-                            view.active_tab = ActiveTab::Hardware;
-                            cx.notify();
-                        }),
-                    ))
-                    .child(sidebar_nav_item(
                         "nav-maintenance",
                         s.tab_maintenance,
                         IconName::Sparkles,
@@ -731,9 +712,6 @@ impl Render for SysvetView {
                             .child(match self.active_tab {
                                 ActiveTab::Settings => {
                                     settings_view::render_settings(self, cx).into_any_element()
-                                }
-                                ActiveTab::Hardware => {
-                                    hardware_view::render_hardware(self).into_any_element()
                                 }
                                 ActiveTab::Maintenance => {
                                     maintenance_view::render_maintenance(self, cx)

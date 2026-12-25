@@ -20,7 +20,6 @@ pub fn render_header(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl In
     let page_title = match view.active_tab {
         ActiveTab::Overview => s.tab_all,
         ActiveTab::Category(cat) => i18n::category_label(lang, cat),
-        ActiveTab::Hardware => s.tab_hardware,
         ActiveTab::Maintenance => s.tab_maintenance,
         ActiveTab::Logs => s.tab_logs,
         ActiveTab::History => s.tab_history,
