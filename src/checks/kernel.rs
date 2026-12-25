@@ -156,71 +156,208 @@ fn check_boot_journal_errors() -> CheckResult {
             "kernel.journal_errors",
             Category::BootAndKernel,
             Severity::Pass,
-            "No critical or error logs in current boot",
+            "No actionable boot errors",
             "journalctl -b -p 0..3 returned 0 entries",
         );
     }
 
-    let grouped = group_journal_lines(&lines);
-    let unique_count = grouped.len();
-    let total_count = lines.len();
+    let triage = triage_journal_lines(&lines);
 
-    let severity = if total_count >= 15 || unique_count >= 6 {
-        Severity::Fail
+    if triage.critical.is_empty() && triage.minor.is_empty() {
+        let summary = if triage.benign_count > 0 {
+            format!(
+                "0 actionable errors ({} known harmless boot message(s) filtered)",
+                triage.benign_count
+            )
+        } else {
+            "journalctl -b -p 0..3 returned 0 actionable entries".to_string()
+        };
+        return CheckResult::new(
+            "kernel.journal_errors",
+            Category::BootAndKernel,
+            Severity::Pass,
+            "No actionable boot errors",
+            summary,
+        );
+    }
+
+    let mut detail_lines = Vec::new();
+    for (msg, count) in triage.critical.iter().take(15) {
+        if *count > 1 {
+            detail_lines.push(format!("[CRITICAL] (x{count}) {msg}"));
+        } else {
+            detail_lines.push(format!("[CRITICAL] {msg}"));
+        }
+    }
+    for (msg, count) in triage.minor.iter().take(15) {
+        if *count > 1 {
+            detail_lines.push(format!("(x{count}) {msg}"));
+        } else {
+            detail_lines.push(msg.clone());
+        }
+    }
+
+    let benign_note = if triage.benign_count > 0 {
+        format!(" • {} known harmless message(s) filtered", triage.benign_count)
     } else {
-        Severity::Warn
+        String::new()
     };
 
-    let details = grouped
-        .iter()
-        .take(25)
-        .map(|(msg, count)| {
-            if *count > 1 {
-                format!("(x{count}) {msg}")
-            } else {
-                msg.clone()
-            }
-        })
-        .collect::<Vec<_>>()
-        .join("\n");
-
-    CheckResult::new(
-        "kernel.journal_errors",
-        Category::BootAndKernel,
-        severity,
-        format!("{total_count} error log entries in current boot"),
-        format!("{unique_count} distinct error signature(s) found in journalctl -b -p 0..3"),
-    )
-    .with_details(details)
-    .with_fix(
-        "Review the current boot errors to see if any driver or service failed after your last update.",
-        Some("journalctl -b -p 0..3 --no-pager"),
-    )
+    if !triage.critical.is_empty() {
+        let crit_total: usize = triage.critical.iter().map(|(_, c)| *c).sum();
+        let minor_total: usize = triage.minor.iter().map(|(_, c)| *c).sum();
+        CheckResult::new(
+            "kernel.journal_errors",
+            Category::BootAndKernel,
+            Severity::Fail,
+            format!("{crit_total} critical boot error(s) detected"),
+            format!(
+                "{} critical, {} minor signature(s) in current boot{benign_note}",
+                triage.critical.len(),
+                minor_total
+            ),
+        )
+        .with_details(detail_lines.join("\n"))
+        .with_fix(
+            "Inspect the critical boot errors below to identify failing hardware, filesystems, or drivers.",
+            Some("journalctl -b -p 0..3 --no-pager"),
+        )
+    } else {
+        let minor_total: usize = triage.minor.iter().map(|(_, c)| *c).sum();
+        CheckResult::new(
+            "kernel.journal_errors",
+            Category::BootAndKernel,
+            Severity::Warn,
+            format!("{minor_total} non-critical error log(s) in current boot"),
+            format!(
+                "{} minor signature(s) — no critical kernel/hardware failures{benign_note}",
+                triage.minor.len()
+            ),
+        )
+        .with_details(detail_lines.join("\n"))
+        .with_fix(
+            "These are non-critical service or subsystem errors (not hardware/kernel crashes). Review if something feels off.",
+            Some("journalctl -b -p 0..3 --no-pager"),
+        )
+    }
 }
 
-pub fn group_journal_lines(lines: &[&str]) -> Vec<(String, usize)> {
-    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+#[derive(Debug, Default)]
+pub struct JournalTriage {
+    pub critical: Vec<(String, usize)>,
+    pub minor: Vec<(String, usize)>,
+    pub benign_count: usize,
+}
+
+pub fn triage_journal_lines(lines: &[&str]) -> JournalTriage {
+    let mut crit_counts: BTreeMap<String, usize> = BTreeMap::new();
+    let mut minor_counts: BTreeMap<String, usize> = BTreeMap::new();
+    let mut benign_count = 0usize;
+
     for line in lines {
         let normalized = normalize_journal_line(line);
-        *counts.entry(normalized).or_insert(0) += 1;
+        if is_empty_kernel_line(&normalized) || is_benign_journal_noise(&normalized) {
+            benign_count += 1;
+            continue;
+        }
+        if is_critical_journal_error(&normalized) {
+            *crit_counts.entry(normalized).or_insert(0) += 1;
+        } else {
+            *minor_counts.entry(normalized).or_insert(0) += 1;
+        }
     }
-    let mut items: Vec<(String, usize)> = counts.into_iter().collect();
-    items.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-    items
+
+    let mut critical: Vec<(String, usize)> = crit_counts.into_iter().collect();
+    critical.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+
+    let mut minor: Vec<(String, usize)> = minor_counts.into_iter().collect();
+    minor.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+
+    JournalTriage {
+        critical,
+        minor,
+        benign_count,
+    }
+}
+
+fn is_empty_kernel_line(msg: &str) -> bool {
+    let trimmed = msg.trim();
+    trimmed.is_empty() || trimmed == "kernel:"
+}
+
+pub fn is_benign_journal_noise(msg: &str) -> bool {
+    let low = msg.to_lowercase();
+    const BENIGN_PATTERNS: &[&str] = &[
+        "nvrm: loading nvidia unix",
+        "virt/tdx: tdx not supported",
+        "sgx disabled by bios",
+        "kvm: disabled by bios",
+        "ignoring duplicate name 'org.freedesktop.filemanager1'",
+        "acpi bios error",
+        "acpi error: ae_not_found",
+        "acpi error: aborting method",
+        "hub doesn't have any ports",
+        "malformed msft vendor event",
+        "ucsi_acpi",
+    ];
+    BENIGN_PATTERNS.iter().any(|p| low.contains(p))
+}
+
+pub fn is_critical_journal_error(msg: &str) -> bool {
+    let low = msg.to_lowercase();
+    const CRITICAL_PATTERNS: &[&str] = &[
+        "kernel panic",
+        "bug:",
+        "oops:",
+        "call trace:",
+        "soft lockup",
+        "hard lockup",
+        "i/o error",
+        "blk_update_request",
+        "ext4-fs error",
+        "btrfs error",
+        "btrfs critical",
+        "remounting filesystem read-only",
+        "machine check",
+        "hardware error",
+        "gpu hang",
+        "ring timeout",
+        "xid ",
+        "out of memory",
+        "oom-killer",
+        "segfault",
+        "core dumped",
+        "failed to start ",
+        "dependency failed",
+    ];
+    CRITICAL_PATTERNS.iter().any(|p| low.contains(p))
 }
 
 fn normalize_journal_line(line: &str) -> String {
     // Strip leading monotonic timestamp `[   12.345678] hostname ` when present.
-    if let Some(rest) = line.strip_prefix('[')
+    let stripped = if let Some(rest) = line.strip_prefix('[')
         && let Some((_, after_bracket)) = rest.split_once(']')
     {
         let trimmed = after_bracket.trim();
         if let Some((_, after_host)) = trimmed.split_once(' ') {
-            return after_host.trim().to_string();
+            after_host.trim()
+        } else {
+            trimmed
         }
-        return trimmed.to_string();
+    } else {
+        line.trim()
+    };
+
+    // Normalize PIDs in `service[1234]: message` -> `service: message` for clean deduplication.
+    if let Some((prefix, rest)) = stripped.split_once("]:")
+        && let Some((unit, pid)) = prefix.rsplit_once('[')
+        && !pid.is_empty()
+        && pid.chars().all(|c| c.is_ascii_digit())
+    {
+        return format!("{unit}:{rest}");
     }
-    line.to_string()
+
+    stripped.to_string()
 }
 
 fn check_missing_firmware() -> CheckResult {
@@ -281,14 +418,30 @@ mod tests {
     }
 
     #[test]
-    fn groups_duplicate_journal_errors() {
+    fn triages_benign_minor_and_critical_journal_entries() {
         let lines = vec![
-            "[    1.100000] mypc kernel: amdgpu: ring timeout",
+            "[    1.100000] mypc kernel: NVRM: loading NVIDIA UNIX Open Kernel Module for x86_64 620.85.02",
+            "[    1.200000] mypc kernel: virt/tdx: TDX not supported by the host platform",
+            "[    1.300000] mypc kernel:",
+            "[    1.400000] mypc dbus-broker-launch[1211]: Ignoring duplicate name 'org.freedesktop.FileManager1' in service file",
+            "[    1.500000] mypc bpftune[1047]: BPF load for tuner 'sysctl': failed: 'Invalid argument'",
+            "[    1.600000] mypc bpftune[1049]: BPF load for tuner 'sysctl': failed: 'Invalid argument'",
             "[    2.200000] mypc kernel: amdgpu: ring timeout",
-            "[    3.300000] mypc bluetoothd[500]: Failed to set mode",
         ];
-        let grouped = group_journal_lines(&lines);
-        assert_eq!(grouped.len(), 2);
-        assert_eq!(grouped[0], ("kernel: amdgpu: ring timeout".to_string(), 2));
+        let triage = triage_journal_lines(&lines);
+        assert_eq!(triage.benign_count, 4);
+        assert_eq!(triage.critical.len(), 1);
+        assert_eq!(
+            triage.critical[0],
+            ("kernel: amdgpu: ring timeout".to_string(), 1)
+        );
+        assert_eq!(triage.minor.len(), 1);
+        assert_eq!(
+            triage.minor[0],
+            (
+                "bpftune: BPF load for tuner 'sysctl': failed: 'Invalid argument'".to_string(),
+                2
+            )
+        );
     }
 }

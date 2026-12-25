@@ -38,6 +38,8 @@ pub struct Strings {
     pub fail_short: &'static str,
     pub warn_short: &'static str,
     pub pass_short: &'static str,
+    pub health_score: &'static str,
+    pub uptime_label: &'static str,
 }
 
 const EN: Strings = Strings {
@@ -77,6 +79,8 @@ const EN: Strings = Strings {
     fail_short: "Fail",
     warn_short: "Warn",
     pass_short: "Pass",
+    health_score: "Health Score",
+    uptime_label: "Uptime",
 };
 
 const TR: Strings = Strings {
@@ -116,6 +120,8 @@ const TR: Strings = Strings {
     fail_short: "Hata",
     warn_short: "Uyarı",
     pass_short: "Sağlam",
+    health_score: "Sağlık Skoru",
+    uptime_label: "Çalışma Süresi",
 };
 
 pub fn tr(lang: Language) -> &'static Strings {

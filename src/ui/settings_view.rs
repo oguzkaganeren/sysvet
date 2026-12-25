@@ -1,6 +1,6 @@
 use gpui_kit::{
     component::{
-        ActiveTheme as _, Sizable as _,
+        Sizable as _,
         button::{Button, ButtonVariants as _},
         h_flex,
         switch::Switch,
@@ -13,12 +13,10 @@ use gpui_kit::{
 use crate::i18n;
 use crate::settings::{Language, NotifyLevel};
 use crate::ui::SysvetView;
+use crate::ui::theme::{card_gradient, palette};
 
 pub fn render_settings(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoElement {
-    let theme = cx.theme();
-    let bg = theme.secondary;
-    let border = theme.border;
-    let muted = theme.muted_foreground;
+    let p = palette();
     let lang = view.settings.language;
     let s = i18n::tr(lang);
 
@@ -31,17 +29,18 @@ pub fn render_settings(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl 
             div()
                 .text_base()
                 .font_weight(FontWeight::SEMIBOLD)
+                .text_color(p.text)
                 .child(s.settings_title),
         )
         .child(
             v_flex()
                 .w_full()
-                .p_3()
-                .gap_3()
-                .rounded_lg()
-                .bg(bg)
+                .p_4()
+                .gap_4()
+                .rounded_xl()
+                .bg(card_gradient(p.accent, false, p))
                 .border_1()
-                .border_color(border)
+                .border_color(p.border)
                 .child(
                     h_flex()
                         .w_full()
@@ -56,18 +55,24 @@ pub fn render_settings(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl 
                                     div()
                                         .text_sm()
                                         .font_weight(FontWeight::MEDIUM)
+                                        .text_color(p.text)
                                         .child(s.settings_language),
                                 )
                                 .child(
                                     div()
                                         .text_xs()
-                                        .text_color(muted)
+                                        .text_color(p.text_muted)
                                         .child(s.settings_language_desc),
                                 ),
                         )
                         .child(
                             h_flex()
-                                .gap_1p5()
+                                .p_0p5()
+                                .rounded_lg()
+                                .bg(p.surface_code)
+                                .border_1()
+                                .border_color(p.border)
+                                .gap_1()
                                 .child({
                                     let btn = Button::new("lang-en").small().label("English");
                                     let btn = if lang == Language::En {
@@ -92,6 +97,7 @@ pub fn render_settings(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl 
                                 }),
                         ),
                 )
+                .child(div().w_full().h(px(1.)).bg(p.border))
                 .child(
                     h_flex()
                         .w_full()
@@ -106,12 +112,13 @@ pub fn render_settings(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl 
                                     div()
                                         .text_sm()
                                         .font_weight(FontWeight::MEDIUM)
+                                        .text_color(p.text)
                                         .child(s.settings_autostart),
                                 )
                                 .child(
                                     div()
                                         .text_xs()
-                                        .text_color(muted)
+                                        .text_color(p.text_muted)
                                         .child(s.settings_autostart_desc),
                                 ),
                         )
@@ -123,6 +130,7 @@ pub fn render_settings(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl 
                                 })),
                         ),
                 )
+                .child(div().w_full().h(px(1.)).bg(p.border))
                 .child(
                     h_flex()
                         .w_full()
@@ -137,12 +145,13 @@ pub fn render_settings(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl 
                                     div()
                                         .text_sm()
                                         .font_weight(FontWeight::MEDIUM)
+                                        .text_color(p.text)
                                         .child(s.settings_notify_level),
                                 )
                                 .child(
                                     div()
                                         .text_xs()
-                                        .text_color(muted)
+                                        .text_color(p.text_muted)
                                         .child(s.settings_notify_desc),
                                 ),
                         )
@@ -175,12 +184,12 @@ pub fn render_settings(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl 
         .child(
             v_flex()
                 .w_full()
-                .p_3()
-                .gap_2()
-                .rounded_lg()
-                .bg(bg)
+                .p_4()
+                .gap_2p5()
+                .rounded_xl()
+                .bg(card_gradient(p.accent, false, p))
                 .border_1()
-                .border_color(border)
+                .border_color(p.border)
                 .child(
                     h_flex()
                         .w_full()
@@ -190,6 +199,7 @@ pub fn render_settings(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl 
                             div()
                                 .text_sm()
                                 .font_weight(FontWeight::MEDIUM)
+                                .text_color(p.text)
                                 .child(s.settings_ignored_title),
                         )
                         .when(!ignored.is_empty(), |el| {
@@ -207,7 +217,7 @@ pub fn render_settings(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl 
                 .child(if ignored.is_empty() {
                     div()
                         .text_xs()
-                        .text_color(muted)
+                        .text_color(p.text_muted)
                         .child(s.settings_ignored_empty)
                         .into_any_element()
                 } else {

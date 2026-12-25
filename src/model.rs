@@ -150,6 +150,21 @@ impl DiagnosticReport {
             .max()
             .unwrap_or(Severity::Pass)
     }
+
+    pub fn health_score(&self, ignored_ids: &[String]) -> u8 {
+        let mut score: i32 = 100;
+        for check in &self.checks {
+            if ignored_ids.iter().any(|id| id == &check.id) {
+                continue;
+            }
+            match check.severity {
+                Severity::Fail => score -= 22,
+                Severity::Warn => score -= 6,
+                Severity::Info | Severity::Pass => {}
+            }
+        }
+        score.clamp(0, 100) as u8
+    }
 }
 
 #[cfg(test)]

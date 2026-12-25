@@ -1,12 +1,14 @@
 mod cards;
 mod header;
 mod settings_view;
+mod theme;
 
 use std::collections::HashSet;
 
 use gpui_kit::{
+    assets::IconName,
     component::{
-        ActiveTheme as _, Sizable as _, TitleBar, WindowExt as _,
+        Icon, Sizable as _, TitleBar, WindowExt as _,
         button::{Button, ButtonVariants as _},
         h_flex,
         notification::Notification,
@@ -21,6 +23,7 @@ use crate::checks;
 use crate::i18n;
 use crate::model::{Category, DiagnosticReport, Severity};
 use crate::settings::{AppSettings, Language, NotifyLevel};
+use crate::ui::theme::{category_icon, palette, titlebar_gradient};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActiveTab {
@@ -42,10 +45,10 @@ pub fn run_gui() {
             gpui_kit::init(cx);
             gpui_kit::component::Theme::change(gpui_kit::component::ThemeMode::Dark, None, cx);
 
-            let bounds = Bounds::centered(None, size(px(980.), px(680.)), cx);
+            let bounds = Bounds::centered(None, size(px(1020.), px(720.)), cx);
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
-                window_min_size: Some(size(px(640.), px(480.))),
+                window_min_size: Some(size(px(660.), px(500.))),
                 app_id: Some("sysvet".to_string()),
                 ..TitleBar::window_options()
             };
@@ -116,7 +119,8 @@ impl SysvetView {
 
     pub fn set_autostart(&mut self, enabled: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.settings.check_on_login = enabled;
-        if let Err(err) = autostart::set_autostart_enabled(enabled).and_then(|()| self.settings.save())
+        if let Err(err) =
+            autostart::set_autostart_enabled(enabled).and_then(|()| self.settings.save())
         {
             window.push_notification(
                 Notification::error(format!("Failed to update autostart: {err}")),
@@ -177,7 +181,23 @@ impl SysvetView {
         (fail, warn, pass)
     }
 
+    fn category_issue_count(&self, category: Category) -> usize {
+        let Some(report) = &self.report else {
+            return 0;
+        };
+        report
+            .checks
+            .iter()
+            .filter(|c| {
+                c.category == category
+                    && c.severity >= Severity::Warn
+                    && !self.settings.is_ignored(&c.id)
+            })
+            .count()
+    }
+
     fn render_nav_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = palette();
         let lang = self.settings.language;
         let s = i18n::tr(lang);
         let is_arch = self
@@ -185,78 +205,141 @@ impl SysvetView {
             .as_ref()
             .is_some_and(|r| r.system.is_arch_based);
 
-        let mut tabs: Vec<(ActiveTab, String)> = vec![
-            (ActiveTab::Overview, s.tab_all.to_string()),
+        let mut tabs: Vec<(ActiveTab, String, IconName)> = vec![
+            (ActiveTab::Overview, s.tab_all.to_string(), IconName::Activity),
             (
                 ActiveTab::Category(Category::BootAndKernel),
-                i18n::category_label(lang, Category::BootAndKernel).to_string(),
+                tab_label_with_count(
+                    i18n::category_label(lang, Category::BootAndKernel),
+                    self.category_issue_count(Category::BootAndKernel),
+                ),
+                category_icon(Category::BootAndKernel),
             ),
             (
                 ActiveTab::Category(Category::DriversAndHardware),
-                i18n::category_label(lang, Category::DriversAndHardware).to_string(),
+                tab_label_with_count(
+                    i18n::category_label(lang, Category::DriversAndHardware),
+                    self.category_issue_count(Category::DriversAndHardware),
+                ),
+                category_icon(Category::DriversAndHardware),
             ),
             (
                 ActiveTab::Category(Category::Storage),
-                i18n::category_label(lang, Category::Storage).to_string(),
+                tab_label_with_count(
+                    i18n::category_label(lang, Category::Storage),
+                    self.category_issue_count(Category::Storage),
+                ),
+                category_icon(Category::Storage),
             ),
             (
                 ActiveTab::Category(Category::SystemHygiene),
-                i18n::category_label(lang, Category::SystemHygiene).to_string(),
+                tab_label_with_count(
+                    i18n::category_label(lang, Category::SystemHygiene),
+                    self.category_issue_count(Category::SystemHygiene),
+                ),
+                category_icon(Category::SystemHygiene),
             ),
         ];
 
         if is_arch {
             tabs.push((
                 ActiveTab::Category(Category::Packages),
-                i18n::category_label(lang, Category::Packages).to_string(),
+                tab_label_with_count(
+                    i18n::category_label(lang, Category::Packages),
+                    self.category_issue_count(Category::Packages),
+                ),
+                category_icon(Category::Packages),
             ));
         }
-        tabs.push((ActiveTab::Settings, s.tab_settings.to_string()));
+        tabs.push((
+            ActiveTab::Settings,
+            s.tab_settings.to_string(),
+            IconName::Settings,
+        ));
 
         h_flex()
             .w_full()
             .flex_wrap()
-            .gap_1p5()
-            .children(tabs.into_iter().enumerate().map(|(idx, (tab, label))| {
-                let active = self.active_tab == tab;
-                let btn = Button::new(("nav-tab", idx)).small().label(label);
-                let btn = if active { btn.primary() } else { btn.ghost() };
-                btn.on_click(cx.listener(move |view, _, _, cx| {
-                    view.active_tab = tab;
-                    cx.notify();
-                }))
-            }))
+            .p_1()
+            .rounded_xl()
+            .bg(p.surface)
+            .border_1()
+            .border_color(p.border)
+            .gap_1()
+            .children(
+                tabs.into_iter()
+                    .enumerate()
+                    .map(|(idx, (tab, label, icon))| {
+                        let active = self.active_tab == tab;
+                        let btn = Button::new(("nav-tab", idx))
+                            .small()
+                            .icon(icon)
+                            .label(label);
+                        let btn = if active { btn.primary() } else { btn.ghost() };
+                        btn.on_click(cx.listener(move |view, _, _, cx| {
+                            view.active_tab = tab;
+                            cx.notify();
+                        }))
+                    }),
+            )
+    }
+}
+
+fn tab_label_with_count(label: &str, count: usize) -> String {
+    if count > 0 {
+        format!("{label} ({count})")
+    } else {
+        label.to_string()
     }
 }
 
 impl Render for SysvetView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        let bg = theme.background;
-        let fg = theme.foreground;
-        let muted = theme.muted_foreground;
-        let border = theme.border;
+        let p = palette();
         let s = i18n::tr(self.settings.language);
 
         v_flex()
             .size_full()
-            .bg(bg)
-            .text_color(fg)
+            .bg(p.canvas)
+            .text_color(p.text)
             .child(
-                TitleBar::new().child(
-                    h_flex()
-                        .w_full()
-                        .items_center()
-                        .justify_between()
-                        .px_3()
-                        .child(
+                div()
+                    .w_full()
+                    .bg(titlebar_gradient(p))
+                    .border_b_1()
+                    .border_color(p.border)
+                    .child(
+                        TitleBar::new().child(
                             h_flex()
+                                .w_full()
                                 .items_center()
-                                .gap_2()
-                                .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child("sysvet"))
-                                .child(div().text_xs().text_color(muted).child(s.app_subtitle)),
+                                .justify_between()
+                                .px_3()
+                                .child(
+                                    h_flex()
+                                        .items_center()
+                                        .gap_2()
+                                        .child(
+                                            Icon::new(IconName::Activity)
+                                                .size(px(15.))
+                                                .text_color(p.accent),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_sm()
+                                                .font_weight(FontWeight::BOLD)
+                                                .text_color(p.text)
+                                                .child("sysvet"),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .text_color(p.text_muted)
+                                                .child(s.app_subtitle),
+                                        ),
+                                ),
                         ),
-                ),
+                    ),
             )
             .child(
                 v_flex()
@@ -265,14 +348,7 @@ impl Render for SysvetView {
                     .p_4()
                     .gap_3()
                     .child(header::render_header(self, cx))
-                    .child(
-                        div()
-                            .w_full()
-                            .pb_2()
-                            .border_b_1()
-                            .border_color(border)
-                            .child(self.render_nav_tabs(cx)),
-                    )
+                    .child(self.render_nav_tabs(cx))
                     .child(
                         div()
                             .id("main-scroll-content")
@@ -289,12 +365,22 @@ impl Render for SysvetView {
                                     .items_center()
                                     .gap_2()
                                     .child(
+                                        Icon::new(IconName::RefreshCw)
+                                            .size(px(24.))
+                                            .text_color(p.accent),
+                                    )
+                                    .child(
                                         div()
                                             .text_base()
                                             .font_weight(FontWeight::MEDIUM)
                                             .child(s.scanning),
                                     )
-                                    .child(div().text_sm().text_color(muted).child(s.scanning_hint))
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .text_color(p.text_muted)
+                                            .child(s.scanning_hint),
+                                    )
                                     .into_any_element()
                             } else {
                                 cards::render_checks_section(self, cx).into_any_element()

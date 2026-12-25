@@ -1,8 +1,11 @@
 use gpui_kit::{
+    assets::IconName,
     component::{
-        ActiveTheme as _, Sizable as _,
+        Icon, Sizable as _,
         button::{Button, ButtonVariants as _},
-        h_flex, v_flex,
+        h_flex,
+        scroll::ScrollableElement as _,
+        v_flex,
     },
     prelude::FluentBuilder as _,
     *,
@@ -10,12 +13,13 @@ use gpui_kit::{
 
 use crate::i18n;
 use crate::model::{CheckResult, Severity};
+use crate::ui::theme::{card_gradient, category_icon, palette, severity_color};
 use crate::ui::{ActiveTab, SeverityFilter, SysvetView};
 
 pub fn render_checks_section(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoElement {
+    let p = palette();
     let lang = view.settings.language;
     let s = i18n::tr(lang);
-    let muted = cx.theme().muted_foreground;
 
     let toolbar = h_flex()
         .w_full()
@@ -26,7 +30,12 @@ pub fn render_checks_section(view: &SysvetView, cx: &mut Context<SysvetView>) ->
         .pb_2()
         .child(
             h_flex()
-                .gap_1p5()
+                .p_0p5()
+                .rounded_lg()
+                .bg(p.surface)
+                .border_1()
+                .border_color(p.border)
+                .gap_1()
                 .child({
                     let btn = Button::new("filter-all").xsmall().label(s.filter_all);
                     let btn = if view.filter == SeverityFilter::All {
@@ -88,16 +97,20 @@ pub fn render_checks_section(view: &SysvetView, cx: &mut Context<SysvetView>) ->
         })
         .unwrap_or_default();
 
-    let mut list = v_flex().w_full().gap_2().child(toolbar);
+    let mut list = v_flex().w_full().gap_2p5().child(toolbar);
 
     if checks.is_empty() {
         list = list.child(
             div()
                 .w_full()
-                .py_8()
+                .py_10()
+                .rounded_xl()
+                .bg(p.surface)
+                .border_1()
+                .border_color(p.border)
                 .text_center()
                 .text_sm()
-                .text_color(muted)
+                .text_color(p.text_muted)
                 .child(s.empty_checks),
         );
     } else {
@@ -115,37 +128,23 @@ fn render_check_card(
     check: &CheckResult,
     cx: &mut Context<SysvetView>,
 ) -> impl IntoElement {
-    let theme = cx.theme();
-    let bg = theme.secondary;
-    let border = theme.border;
-    let muted = theme.muted_foreground;
+    let p = palette();
     let lang = view.settings.language;
     let s = i18n::tr(lang);
 
-    let badge_color = match check.severity {
-        Severity::Fail => theme.danger,
-        Severity::Warn => theme.warning,
-        Severity::Info => theme.primary,
-        Severity::Pass => theme.success,
-    };
-
+    let accent = severity_color(p, check.severity);
     let ignored = view.settings.is_ignored(&check.id);
     let expanded = view.expanded_cards.contains(&check.id);
+    let is_problem = check.severity >= Severity::Warn && !ignored;
+
     let check_id_expand = check.id.clone();
     let check_id_ignore = check.id.clone();
 
-    let mut card = v_flex()
-        .w_full()
+    let mut body = v_flex()
+        .flex_1()
+        .min_w_0()
         .p_3()
-        .gap_1p5()
-        .rounded_lg()
-        .bg(bg)
-        .border_1()
-        .border_color(if check.severity >= Severity::Warn && !ignored {
-            badge_color
-        } else {
-            border
-        })
+        .gap_2()
         .child(
             h_flex()
                 .w_full()
@@ -160,25 +159,35 @@ fn render_check_card(
                         .gap_2()
                         .child(
                             div()
-                                .px_1p5()
+                                .px_2()
                                 .py_0p5()
-                                .rounded_sm()
-                                .bg(badge_color)
-                                .text_color(theme.primary_foreground)
+                                .rounded_md()
+                                .bg(accent.opacity(0.16))
+                                .border_1()
+                                .border_color(accent.opacity(0.4))
+                                .text_color(accent)
                                 .text_xs()
                                 .font_weight(FontWeight::BOLD)
                                 .child(i18n::severity_label(lang, check.severity)),
                         )
                         .child(
-                            div()
+                            h_flex()
+                                .items_center()
+                                .gap_1()
                                 .text_xs()
-                                .text_color(muted)
+                                .text_color(p.text_dim)
+                                .child(
+                                    Icon::new(category_icon(check.category))
+                                        .size(px(12.))
+                                        .text_color(p.text_dim),
+                                )
                                 .child(i18n::category_label(lang, check.category)),
                         )
                         .child(
                             div()
                                 .text_sm()
                                 .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(if ignored { p.text_dim } else { p.text })
                                 .child(check.title.clone()),
                         ),
                 )
@@ -191,6 +200,11 @@ fn render_check_card(
                                 Button::new(("expand-card", idx))
                                     .xsmall()
                                     .ghost()
+                                    .icon(if expanded {
+                                        IconName::ChevronUp
+                                    } else {
+                                        IconName::ChevronDown
+                                    })
                                     .label(if expanded {
                                         s.details_hide
                                     } else {
@@ -219,23 +233,22 @@ fn render_check_card(
         .child(
             div()
                 .text_xs()
-                .text_color(muted)
+                .text_color(p.text_muted)
                 .child(check.summary.clone()),
         );
 
     if let Some(hint) = &check.fix_hint {
         let cmd_opt = check.fix_command.clone();
-        card = card.child(
+        body = body.child(
             v_flex()
                 .w_full()
-                .mt_1()
-                .p_2()
-                .gap_1()
-                .rounded_md()
-                .bg(theme.background)
+                .p_2p5()
+                .gap_1p5()
+                .rounded_lg()
+                .bg(p.surface_code)
                 .border_1()
-                .border_color(border)
-                .child(div().text_xs().child(hint.clone()))
+                .border_color(p.border)
+                .child(div().text_xs().text_color(p.text).child(hint.clone()))
                 .when_some(cmd_opt, |el, cmd| {
                     let cmd_copy = cmd.clone();
                     el.child(
@@ -245,16 +258,32 @@ fn render_check_card(
                             .items_center()
                             .justify_between()
                             .gap_2()
+                            .pt_1()
+                            .border_t_1()
+                            .border_color(p.border)
                             .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(theme.primary)
-                                    .child(format!("$ {cmd}")),
+                                h_flex()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .font_weight(FontWeight::BOLD)
+                                            .text_color(p.pass)
+                                            .child("$"),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(p.accent)
+                                            .child(cmd),
+                                    ),
                             )
                             .child(
                                 Button::new(("copy-cmd", idx))
                                     .xsmall()
                                     .ghost()
+                                    .icon(IconName::Copy)
                                     .label(s.copy_cmd)
                                     .on_click(cx.listener(move |view, _, window, cx| {
                                         view.copy_command(&cmd_copy, window, cx);
@@ -268,20 +297,47 @@ fn render_check_card(
     if expanded
         && let Some(details) = &check.details
     {
-        card = card.child(
+        let log_lines: Vec<String> = details.lines().map(str::to_string).collect();
+        body = body.child(
             div()
+                .id(("details-scroll", idx))
                 .w_full()
-                .mt_1()
-                .p_2()
-                .rounded_md()
-                .bg(theme.background)
+                .max_h(px(240.))
+                .overflow_y_scrollbar()
+                .p_2p5()
+                .rounded_lg()
+                .bg(p.surface_code)
                 .border_1()
-                .border_color(border)
-                .text_xs()
-                .text_color(muted)
-                .child(details.clone()),
+                .border_color(p.border)
+                .child(v_flex().w_full().gap_0p5().children(log_lines.into_iter().map(
+                    |line| {
+                        let line_color = if line.starts_with("[CRITICAL]") {
+                            p.fail
+                        } else {
+                            p.text_muted
+                        };
+                        div().text_xs().text_color(line_color).child(line)
+                    },
+                ))),
         );
     }
 
-    card
+    h_flex()
+        .w_full()
+        .rounded_xl()
+        .overflow_hidden()
+        .bg(card_gradient(accent, is_problem, p))
+        .border_1()
+        .border_color(if is_problem {
+            accent.opacity(0.35)
+        } else {
+            p.border
+        })
+        .child(
+            div()
+                .w(px(4.))
+                .h_full()
+                .bg(if ignored { p.border_strong } else { accent }),
+        )
+        .child(body)
 }
