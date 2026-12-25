@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=sysvet
+GenericName=System Health Diagnostics
+Comment=Check Linux system health, drivers, and post-update regressions
+Exec=sysvet
+Icon=sysvet
+Terminal=false
+Categories=System;Utility;Monitor;
+Keywords=health;diagnostics;kernel;drivers;systemd;updates;arch;cachyos;
+StartupWMClass=sysvet
