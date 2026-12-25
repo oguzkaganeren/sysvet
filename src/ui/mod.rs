@@ -1,5 +1,6 @@
 mod cards;
 mod header;
+mod history_view;
 mod settings_view;
 mod theme;
 
@@ -11,6 +12,7 @@ use gpui_kit::{
         Icon, Sizable as _, TitleBar, WindowExt as _,
         button::{Button, ButtonVariants as _},
         h_flex,
+        input::{InputEvent, InputState},
         notification::Notification,
         scroll::ScrollableElement as _,
         v_flex,
@@ -22,13 +24,17 @@ use crate::autostart;
 use crate::checks;
 use crate::i18n;
 use crate::model::{Category, DiagnosticReport, Severity};
-use crate::settings::{AppSettings, Language, NotifyLevel};
+use crate::report_export;
+use crate::settings::{AppSettings, Language, NotifyLevel, ThemePreference};
+use crate::snapshot::{self, BootSnapshot};
+use crate::terminal;
 use crate::ui::theme::{category_icon, palette, titlebar_gradient};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActiveTab {
     Overview,
     Category(Category),
+    History,
     Settings,
 }
 
@@ -43,9 +49,14 @@ pub fn run_gui(initial_tab: ActiveTab) {
         .with_assets(gpui_kit::assets::AllAssets)
         .run(move |cx: &mut App| {
             gpui_kit::init(cx);
-            gpui_kit::component::Theme::change(gpui_kit::component::ThemeMode::Dark, None, cx);
+            let settings = AppSettings::load();
+            let mode = match settings.theme {
+                ThemePreference::Dark => gpui_kit::component::ThemeMode::Dark,
+                ThemePreference::Light => gpui_kit::component::ThemeMode::Light,
+            };
+            gpui_kit::component::Theme::change(mode, None, cx);
 
-            let bounds = Bounds::centered(None, size(px(1020.), px(720.)), cx);
+            let bounds = Bounds::centered(None, size(px(1040.), px(720.)), cx);
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 window_min_size: Some(size(px(660.), px(500.))),
@@ -55,7 +66,7 @@ pub fn run_gui(initial_tab: ActiveTab) {
 
             let task = gpui_kit::open_window(options, cx, move |window, cx| {
                 window.set_window_title("sysvet");
-                cx.new(|cx| SysvetView::new(initial_tab, cx))
+                cx.new(|cx| SysvetView::new(initial_tab, settings, window, cx))
             });
             cx.spawn(async move |cx: &mut AsyncApp| {
                 let _ = task.await;
@@ -67,24 +78,46 @@ pub fn run_gui(initial_tab: ActiveTab) {
 
 pub struct SysvetView {
     pub report: Option<DiagnosticReport>,
+    pub history: Vec<BootSnapshot>,
     pub scanning: bool,
     pub settings: AppSettings,
     pub active_tab: ActiveTab,
     pub filter: SeverityFilter,
+    pub search_input: Entity<InputState>,
+    pub search_query: String,
     pub show_ignored: bool,
     pub expanded_cards: HashSet<String>,
+    _subscriptions: Vec<Subscription>,
 }
 
 impl SysvetView {
-    fn new(initial_tab: ActiveTab, cx: &mut Context<Self>) -> Self {
+    fn new(
+        initial_tab: ActiveTab,
+        settings: AppSettings,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let placeholder = i18n::tr(settings.language).search_placeholder;
+        let search_input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
+        let sub = cx.subscribe(&search_input, |this, state, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                this.search_query = state.read(cx).value().to_string();
+                cx.notify();
+            }
+        });
+
         let mut view = Self {
             report: None,
+            history: snapshot::load_history(),
             scanning: false,
-            settings: AppSettings::load(),
+            settings,
             active_tab: initial_tab,
             filter: SeverityFilter::All,
+            search_input,
+            search_query: String::new(),
             show_ignored: false,
             expanded_cards: HashSet::new(),
+            _subscriptions: vec![sub],
         };
         view.trigger_scan(cx);
         view
@@ -98,12 +131,17 @@ impl SysvetView {
         cx.notify();
 
         cx.spawn(async move |this, cx| {
-            let report = cx
+            let (report, history) = cx
                 .background_executor()
-                .spawn(async { checks::run_all_checks() })
+                .spawn(async {
+                    let report = checks::run_all_checks();
+                    let history = snapshot::load_history();
+                    (report, history)
+                })
                 .await;
             let _ = this.update(cx, |view, cx| {
                 view.report = Some(report);
+                view.history = history;
                 view.scanning = false;
                 cx.notify();
             });
@@ -114,6 +152,17 @@ impl SysvetView {
     pub fn set_language(&mut self, lang: Language, cx: &mut Context<Self>) {
         self.settings.language = lang;
         let _ = self.settings.save();
+        cx.notify();
+    }
+
+    pub fn set_theme(&mut self, theme: ThemePreference, window: &mut Window, cx: &mut Context<Self>) {
+        self.settings.theme = theme;
+        let _ = self.settings.save();
+        let mode = match theme {
+            ThemePreference::Dark => gpui_kit::component::ThemeMode::Dark,
+            ThemePreference::Light => gpui_kit::component::ThemeMode::Light,
+        };
+        gpui_kit::component::Theme::change(mode, Some(window), cx);
         cx.notify();
     }
 
@@ -161,6 +210,30 @@ impl SysvetView {
         window.push_notification(Notification::success(s.copied_toast), cx);
     }
 
+    pub fn run_fix_in_terminal(&mut self, cmd: &str, window: &mut Window, cx: &mut Context<Self>) {
+        match terminal::run_in_terminal(cmd) {
+            Ok(term) => {
+                window.push_notification(
+                    Notification::success(format!("Opened command in {term}")),
+                    cx,
+                );
+            }
+            Err(err) => {
+                window.push_notification(Notification::error(err), cx);
+            }
+        }
+    }
+
+    pub fn copy_markdown_report(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(report) = &self.report else {
+            return;
+        };
+        let md = report_export::to_markdown(report, &self.settings.ignored_checks);
+        cx.write_to_clipboard(ClipboardItem::new_string(md));
+        let s = i18n::tr(self.settings.language);
+        window.push_notification(Notification::success(s.report_copied_toast), cx);
+    }
+
     pub fn active_severity_counts(&self) -> (usize, usize, usize) {
         let Some(report) = &self.report else {
             return (0, 0, 0);
@@ -197,7 +270,7 @@ impl SysvetView {
     }
 
     fn render_nav_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let p = palette();
+        let p = palette(self.settings.theme);
         let lang = self.settings.language;
         let s = i18n::tr(lang);
         let is_arch = self
@@ -252,6 +325,11 @@ impl SysvetView {
             ));
         }
         tabs.push((
+            ActiveTab::History,
+            s.tab_history.to_string(),
+            IconName::Layers,
+        ));
+        tabs.push((
             ActiveTab::Settings,
             s.tab_settings.to_string(),
             IconName::Settings,
@@ -295,7 +373,7 @@ fn tab_label_with_count(label: &str, count: usize) -> String {
 
 impl Render for SysvetView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let p = palette();
+        let p = palette(self.settings.theme);
         let s = i18n::tr(self.settings.language);
 
         v_flex()
@@ -356,10 +434,14 @@ impl Render for SysvetView {
                             .min_h_0()
                             .overflow_y_scrollbar()
                             .pr_1()
-                            .child(if self.active_tab == ActiveTab::Settings {
-                                settings_view::render_settings(self, cx).into_any_element()
-                            } else if self.scanning && self.report.is_none() {
-                                v_flex()
+                            .child(match self.active_tab {
+                                ActiveTab::Settings => {
+                                    settings_view::render_settings(self, cx).into_any_element()
+                                }
+                                ActiveTab::History => {
+                                    history_view::render_history(self).into_any_element()
+                                }
+                                _ if self.scanning && self.report.is_none() => v_flex()
                                     .w_full()
                                     .py_12()
                                     .items_center()
@@ -381,9 +463,8 @@ impl Render for SysvetView {
                                             .text_color(p.text_muted)
                                             .child(s.scanning_hint),
                                     )
-                                    .into_any_element()
-                            } else {
-                                cards::render_checks_section(self, cx).into_any_element()
+                                    .into_any_element(),
+                                _ => cards::render_checks_section(self, cx).into_any_element(),
                             }),
                     ),
             )

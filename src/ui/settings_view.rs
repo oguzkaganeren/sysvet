@@ -1,4 +1,5 @@
 use gpui_kit::{
+    assets::IconName,
     component::{
         Sizable as _,
         button::{Button, ButtonVariants as _},
@@ -11,12 +12,12 @@ use gpui_kit::{
 };
 
 use crate::i18n;
-use crate::settings::{Language, NotifyLevel};
+use crate::settings::{Language, NotifyLevel, ThemePreference};
 use crate::ui::SysvetView;
 use crate::ui::theme::{card_gradient, palette};
 
 pub fn render_settings(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoElement {
-    let p = palette();
+    let p = palette(view.settings.theme);
     let lang = view.settings.language;
     let s = i18n::tr(lang);
 
@@ -93,6 +94,69 @@ pub fn render_settings(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl 
                                     };
                                     btn.on_click(cx.listener(|view, _, _, cx| {
                                         view.set_language(Language::Tr, cx);
+                                    }))
+                                }),
+                        ),
+                )
+                .child(div().w_full().h(px(1.)).bg(p.border))
+                .child(
+                    h_flex()
+                        .w_full()
+                        .flex_wrap()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(
+                            v_flex()
+                                .gap_0p5()
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(p.text)
+                                        .child(s.settings_theme),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(p.text_muted)
+                                        .child(s.settings_theme_desc),
+                                ),
+                        )
+                        .child(
+                            h_flex()
+                                .p_0p5()
+                                .rounded_lg()
+                                .bg(p.surface_code)
+                                .border_1()
+                                .border_color(p.border)
+                                .gap_1()
+                                .child({
+                                    let btn = Button::new("theme-dark")
+                                        .small()
+                                        .icon(IconName::Moon)
+                                        .label(s.theme_dark);
+                                    let btn = if view.settings.theme == ThemePreference::Dark {
+                                        btn.primary()
+                                    } else {
+                                        btn.ghost()
+                                    };
+                                    btn.on_click(cx.listener(|view, _, window, cx| {
+                                        view.set_theme(ThemePreference::Dark, window, cx);
+                                    }))
+                                })
+                                .child({
+                                    let btn = Button::new("theme-light")
+                                        .small()
+                                        .icon(IconName::Sun)
+                                        .label(s.theme_light);
+                                    let btn = if view.settings.theme == ThemePreference::Light {
+                                        btn.primary()
+                                    } else {
+                                        btn.ghost()
+                                    };
+                                    btn.on_click(cx.listener(|view, _, window, cx| {
+                                        view.set_theme(ThemePreference::Light, window, cx);
                                     }))
                                 }),
                         ),

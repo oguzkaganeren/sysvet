@@ -9,11 +9,17 @@ use crate::model::{DiagnosticReport, Severity};
 
 const MAX_SNAPSHOTS: usize = 10;
 
+fn default_score() -> u8 {
+    100
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BootSnapshot {
     pub boot_id: String,
     pub timestamp: String,
     pub kernel_version: String,
+    #[serde(default = "default_score")]
+    pub health_score: u8,
     pub boot_seconds: Option<f64>,
     pub failing_checks: Vec<String>,
     pub warning_checks: Vec<String>,
@@ -131,11 +137,21 @@ pub fn capture_snapshot(report: &DiagnosticReport) -> BootSnapshot {
         boot_id: report.system.boot_id.clone(),
         timestamp: report.timestamp.clone(),
         kernel_version: report.system.kernel_version.clone(),
+        health_score: report.health_score(&[]),
         boot_seconds,
         failing_checks,
         warning_checks,
         loaded_modules: read_loaded_modules(),
     }
+}
+
+pub fn load_history() -> Vec<BootSnapshot> {
+    let Some(path) = snapshots_path() else {
+        return Vec::new();
+    };
+    let mut list = load_snapshots(&path);
+    list.reverse();
+    list
 }
 
 fn read_loaded_modules() -> Vec<String> {
@@ -270,6 +286,7 @@ mod tests {
             boot_id: "boot-1".into(),
             timestamp: "2026-12-24T10:00:00Z".into(),
             kernel_version: "7.3.9-cachyos".into(),
+            health_score: 72,
             boot_seconds: Some(12.0),
             failing_checks: vec!["arch.pacman_lock".into()],
             warning_checks: vec!["hygiene.firewall".into()],
@@ -279,6 +296,7 @@ mod tests {
             boot_id: "boot-2".into(),
             timestamp: "2026-12-25T10:00:00Z".into(),
             kernel_version: "7.4.0-cachyos".into(),
+            health_score: 66,
             boot_seconds: Some(25.5),
             failing_checks: vec!["drivers.dkms".into()],
             warning_checks: vec!["hygiene.firewall".into(), "arch.pacnew".into()],

@@ -3,6 +3,7 @@ use gpui_kit::{
 };
 
 use crate::model::{Category, Severity};
+use crate::settings::ThemePreference;
 
 #[derive(Clone, Copy)]
 pub struct Palette {
@@ -22,22 +23,40 @@ pub struct Palette {
     pub fail: Hsla,
 }
 
-pub fn palette() -> Palette {
-    Palette {
-        canvas: rgb(0x0b0e14).into(),
-        surface: rgb(0x121722).into(),
-        surface_elevated: rgb(0x181f2e).into(),
-        surface_code: rgb(0x090c12).into(),
-        border: hsla(0.0, 0.0, 1.0, 0.08),
-        border_strong: hsla(0.0, 0.0, 1.0, 0.16),
-        text: rgb(0xf1f5f9).into(),
-        text_muted: rgb(0x94a3b8).into(),
-        text_dim: rgb(0x64748b).into(),
-        accent: rgb(0x38bdf8).into(),
-        pass: rgb(0x22c55e).into(),
-        info: rgb(0x60a5fa).into(),
-        warn: rgb(0xf59e0b).into(),
-        fail: rgb(0xf43f5e).into(),
+pub fn palette(theme: ThemePreference) -> Palette {
+    match theme {
+        ThemePreference::Dark => Palette {
+            canvas: rgb(0x0b0e14).into(),
+            surface: rgb(0x121722).into(),
+            surface_elevated: rgb(0x181f2e).into(),
+            surface_code: rgb(0x090c12).into(),
+            border: hsla(0.0, 0.0, 1.0, 0.08),
+            border_strong: hsla(0.0, 0.0, 1.0, 0.16),
+            text: rgb(0xf1f5f9).into(),
+            text_muted: rgb(0x94a3b8).into(),
+            text_dim: rgb(0x64748b).into(),
+            accent: rgb(0x38bdf8).into(),
+            pass: rgb(0x22c55e).into(),
+            info: rgb(0x60a5fa).into(),
+            warn: rgb(0xf59e0b).into(),
+            fail: rgb(0xf43f5e).into(),
+        },
+        ThemePreference::Light => Palette {
+            canvas: rgb(0xf4f6fa).into(),
+            surface: rgb(0xffffff).into(),
+            surface_elevated: rgb(0xf8fafc).into(),
+            surface_code: rgb(0xf1f5f9).into(),
+            border: rgb(0xe2e8f0).into(),
+            border_strong: rgb(0xcbd5e1).into(),
+            text: rgb(0x0f172a).into(),
+            text_muted: rgb(0x475569).into(),
+            text_dim: rgb(0x64748b).into(),
+            accent: rgb(0x0284c7).into(),
+            pass: rgb(0x16a34a).into(),
+            info: rgb(0x2563eb).into(),
+            warn: rgb(0xd97706).into(),
+            fail: rgb(0xe11d48).into(),
+        },
     }
 }
 
@@ -63,8 +82,8 @@ pub fn category_icon(category: Category) -> IconName {
 pub fn hero_gradient(status_color: Hsla, p: Palette) -> Background {
     linear_gradient(
         135.0,
-        linear_color_stop(status_color.opacity(0.20), 0.0),
-        linear_color_stop(p.surface, 0.65),
+        linear_color_stop(status_color.opacity(0.18), 0.0),
+        linear_color_stop(p.surface, 0.68),
     )
 }
 
@@ -80,13 +99,13 @@ pub fn card_gradient(accent: Hsla, highlight: bool, p: Palette) -> Background {
     if highlight {
         linear_gradient(
             120.0,
-            linear_color_stop(accent.opacity(0.11), 0.0),
+            linear_color_stop(accent.opacity(0.10), 0.0),
             linear_color_stop(p.surface, 0.45),
         )
     } else {
         linear_gradient(
             180.0,
-            linear_color_stop(p.surface_elevated.opacity(0.75), 0.0),
+            linear_color_stop(p.surface_elevated, 0.0),
             linear_color_stop(p.surface, 1.0),
         )
     }

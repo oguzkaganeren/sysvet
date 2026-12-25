@@ -13,7 +13,7 @@ use crate::ui::SysvetView;
 use crate::ui::theme::{format_uptime, hero_gradient, palette, score_bar_gradient};
 
 pub fn render_header(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoElement {
-    let p = palette();
+    let p = palette(view.settings.theme);
     let lang = view.settings.language;
     let s = i18n::tr(lang);
 
@@ -129,6 +129,17 @@ pub fn render_header(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl In
                         .child(metric_pill(s.fail_short, fail, p.fail))
                         .child(metric_pill(s.warn_short, warn, p.warn))
                         .child(metric_pill(s.pass_short, pass, p.pass))
+                        .child(
+                            Button::new("copy-report-btn")
+                                .small()
+                                .ghost()
+                                .icon(IconName::Copy)
+                                .disabled(view.report.is_none())
+                                .label(s.copy_report)
+                                .on_click(cx.listener(|view, _, window, cx| {
+                                    view.copy_markdown_report(window, cx);
+                                })),
+                        )
                         .child(
                             Button::new("rescan-btn")
                                 .small()

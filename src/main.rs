@@ -3,8 +3,10 @@ mod checks;
 mod cli;
 mod i18n;
 mod model;
+mod report_export;
 mod settings;
 mod snapshot;
+mod terminal;
 mod ui;
 
 use std::env;
@@ -17,9 +19,10 @@ fn print_usage() {
     println!();
     println!("Usage:");
     println!("  sysvet                      Launch the desktop GUI");
-    println!("  sysvet --tab <tab>          Launch GUI on a specific tab (overview, kernel, drivers, storage, hygiene, packages, settings)");
+    println!("  sysvet --tab <tab>          Launch GUI on a specific tab (overview, kernel, drivers, storage, hygiene, packages, history, settings)");
     println!("  sysvet --check              Run diagnostics and print a terminal summary");
     println!("  sysvet --check --json       Run diagnostics and output JSON");
+    println!("  sysvet --check --markdown   Run diagnostics and output a privacy-safe Markdown report");
     println!("  sysvet --check --notify     Run silently and send a desktop notification on issues");
     println!("  sysvet --enable-autostart   Enable post-boot health check on login");
     println!("  sysvet --disable-autostart  Disable post-boot health check on login");
@@ -46,6 +49,7 @@ fn parse_tab_arg(args: &[String]) -> Option<ui::ActiveTab> {
                 "storage" => Some(ui::ActiveTab::Category(model::Category::Storage)),
                 "hygiene" => Some(ui::ActiveTab::Category(model::Category::SystemHygiene)),
                 "packages" => Some(ui::ActiveTab::Category(model::Category::Packages)),
+                "history" => Some(ui::ActiveTab::History),
                 "settings" => Some(ui::ActiveTab::Settings),
                 _ => None,
             };
@@ -95,14 +99,19 @@ fn main() -> ExitCode {
     }
 
     let json = args.iter().any(|a| a == "--json");
+    let markdown = args.iter().any(|a| a == "--markdown");
     let notify = args.iter().any(|a| a == "--notify");
-    let check_mode = args.iter().any(|a| a == "--check") || json || notify;
+    let check_mode = args.iter().any(|a| a == "--check") || json || markdown || notify;
 
     if check_mode {
         let report = checks::run_all_checks();
+        let cfg = AppSettings::load();
         if notify {
-            let cfg = AppSettings::load();
             autostart::maybe_notify(&report, &cfg);
+            return ExitCode::SUCCESS;
+        }
+        if markdown {
+            println!("{}", report_export::to_markdown(&report, &cfg.ignored_checks));
             return ExitCode::SUCCESS;
         }
         return cli::print_report(&report, json);

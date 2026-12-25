@@ -12,6 +12,14 @@ pub enum Language {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ThemePreference {
+    #[default]
+    Dark,
+    Light,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum NotifyLevel {
     #[default]
@@ -24,6 +32,7 @@ pub enum NotifyLevel {
 #[serde(default)]
 pub struct AppSettings {
     pub language: Language,
+    pub theme: ThemePreference,
     pub check_on_login: bool,
     pub notify_level: NotifyLevel,
     pub ignored_checks: Vec<String>,
@@ -33,6 +42,7 @@ impl Default for AppSettings {
     fn default() -> Self {
         Self {
             language: Language::En,
+            theme: ThemePreference::Dark,
             check_on_login: false,
             notify_level: NotifyLevel::RegressionsOnly,
             ignored_checks: Vec::new(),
@@ -97,6 +107,7 @@ mod tests {
         let path = std::env::temp_dir().join("sysvet-test-settings.json");
         let settings = AppSettings {
             language: Language::Tr,
+            theme: ThemePreference::Light,
             check_on_login: true,
             notify_level: NotifyLevel::WarningsAndErrors,
             ignored_checks: vec!["hygiene.firewall".into()],

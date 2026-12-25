@@ -4,6 +4,7 @@ use gpui_kit::{
         Icon, Sizable as _,
         button::{Button, ButtonVariants as _},
         h_flex,
+        input::Input,
         scroll::ScrollableElement as _,
         v_flex,
     },
@@ -17,7 +18,7 @@ use crate::ui::theme::{card_gradient, category_icon, palette, severity_color};
 use crate::ui::{ActiveTab, SeverityFilter, SysvetView};
 
 pub fn render_checks_section(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoElement {
-    let p = palette();
+    let p = palette(view.settings.theme);
     let lang = view.settings.language;
     let s = i18n::tr(lang);
 
@@ -30,38 +31,49 @@ pub fn render_checks_section(view: &SysvetView, cx: &mut Context<SysvetView>) ->
         .pb_2()
         .child(
             h_flex()
-                .p_0p5()
-                .rounded_lg()
-                .bg(p.surface)
-                .border_1()
-                .border_color(p.border)
-                .gap_1()
-                .child({
-                    let btn = Button::new("filter-all").xsmall().label(s.filter_all);
-                    let btn = if view.filter == SeverityFilter::All {
-                        btn.primary()
-                    } else {
-                        btn.ghost()
-                    };
-                    btn.on_click(cx.listener(|view, _, _, cx| {
-                        view.filter = SeverityFilter::All;
-                        cx.notify();
-                    }))
-                })
-                .child({
-                    let btn = Button::new("filter-problems")
-                        .xsmall()
-                        .label(s.filter_problems);
-                    let btn = if view.filter == SeverityFilter::ProblemsOnly {
-                        btn.primary()
-                    } else {
-                        btn.ghost()
-                    };
-                    btn.on_click(cx.listener(|view, _, _, cx| {
-                        view.filter = SeverityFilter::ProblemsOnly;
-                        cx.notify();
-                    }))
-                }),
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .child(
+                    h_flex()
+                        .p_0p5()
+                        .rounded_lg()
+                        .bg(p.surface)
+                        .border_1()
+                        .border_color(p.border)
+                        .gap_1()
+                        .child({
+                            let btn = Button::new("filter-all").xsmall().label(s.filter_all);
+                            let btn = if view.filter == SeverityFilter::All {
+                                btn.primary()
+                            } else {
+                                btn.ghost()
+                            };
+                            btn.on_click(cx.listener(|view, _, _, cx| {
+                                view.filter = SeverityFilter::All;
+                                cx.notify();
+                            }))
+                        })
+                        .child({
+                            let btn = Button::new("filter-problems")
+                                .xsmall()
+                                .label(s.filter_problems);
+                            let btn = if view.filter == SeverityFilter::ProblemsOnly {
+                                btn.primary()
+                            } else {
+                                btn.ghost()
+                            };
+                            btn.on_click(cx.listener(|view, _, _, cx| {
+                                view.filter = SeverityFilter::ProblemsOnly;
+                                cx.notify();
+                            }))
+                        }),
+                )
+                .child(
+                    div()
+                        .w(px(230.))
+                        .child(Input::new(&view.search_input).small()),
+                ),
         )
         .child(
             Button::new("toggle-ignored-vis")
@@ -78,6 +90,7 @@ pub fn render_checks_section(view: &SysvetView, cx: &mut Context<SysvetView>) ->
                 })),
         );
 
+    let query = view.search_query.trim().to_lowercase();
     let checks: Vec<&CheckResult> = view
         .report
         .as_ref()
@@ -93,6 +106,17 @@ pub fn render_checks_section(view: &SysvetView, cx: &mut Context<SysvetView>) ->
                     SeverityFilter::ProblemsOnly => c.severity >= Severity::Warn,
                 })
                 .filter(|c| view.show_ignored || !view.settings.is_ignored(&c.id))
+                .filter(|c| {
+                    if query.is_empty() {
+                        return true;
+                    }
+                    c.title.to_lowercase().contains(&query)
+                        || c.summary.to_lowercase().contains(&query)
+                        || c.id.to_lowercase().contains(&query)
+                        || c.details
+                            .as_ref()
+                            .is_some_and(|d| d.to_lowercase().contains(&query))
+                })
                 .collect()
         })
         .unwrap_or_default();
@@ -128,7 +152,7 @@ fn render_check_card(
     check: &CheckResult,
     cx: &mut Context<SysvetView>,
 ) -> impl IntoElement {
-    let p = palette();
+    let p = palette(view.settings.theme);
     let lang = view.settings.language;
     let s = i18n::tr(lang);
 
@@ -251,6 +275,7 @@ fn render_check_card(
                 .child(div().text_xs().text_color(p.text).child(hint.clone()))
                 .when_some(cmd_opt, |el, cmd| {
                     let cmd_copy = cmd.clone();
+                    let cmd_run = cmd.clone();
                     el.child(
                         h_flex()
                             .w_full()
@@ -280,14 +305,29 @@ fn render_check_card(
                                     ),
                             )
                             .child(
-                                Button::new(("copy-cmd", idx))
-                                    .xsmall()
-                                    .ghost()
-                                    .icon(IconName::Copy)
-                                    .label(s.copy_cmd)
-                                    .on_click(cx.listener(move |view, _, window, cx| {
-                                        view.copy_command(&cmd_copy, window, cx);
-                                    })),
+                                h_flex()
+                                    .items_center()
+                                    .gap_1()
+                                    .child(
+                                        Button::new(("run-cmd", idx))
+                                            .xsmall()
+                                            .ghost()
+                                            .icon(IconName::Play)
+                                            .label(s.run_in_terminal)
+                                            .on_click(cx.listener(move |view, _, window, cx| {
+                                                view.run_fix_in_terminal(&cmd_run, window, cx);
+                                            })),
+                                    )
+                                    .child(
+                                        Button::new(("copy-cmd", idx))
+                                            .xsmall()
+                                            .ghost()
+                                            .icon(IconName::Copy)
+                                            .label(s.copy_cmd)
+                                            .on_click(cx.listener(move |view, _, window, cx| {
+                                                view.copy_command(&cmd_copy, window, cx);
+                                            })),
+                                    ),
                             ),
                     )
                 }),
