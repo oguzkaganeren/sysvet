@@ -9,6 +9,7 @@ pub struct Strings {
     pub status_attention: &'static str,
     pub status_issues: &'static str,
     pub tab_all: &'static str,
+    pub tab_hardware: &'static str,
     pub tab_history: &'static str,
     pub tab_settings: &'static str,
     pub filter_all: &'static str,
@@ -59,6 +60,11 @@ pub struct Strings {
     pub all_clear_title: &'static str,
     pub all_clear_desc: &'static str,
     pub cat_healthy: &'static str,
+    pub hw_cpu_title: &'static str,
+    pub hw_mem_title: &'static str,
+    pub hw_gpu_title: &'static str,
+    pub hw_storage_title: &'static str,
+    pub hw_thermals_title: &'static str,
 }
 
 const EN: Strings = Strings {
@@ -69,6 +75,7 @@ const EN: Strings = Strings {
     status_attention: "Needs Attention",
     status_issues: "Issues Found",
     tab_all: "Overview",
+    tab_hardware: "Hardware",
     tab_history: "History",
     tab_settings: "Settings",
     filter_all: "All Checks",
@@ -119,6 +126,11 @@ const EN: Strings = Strings {
     all_clear_title: "Everything looks healthy",
     all_clear_desc: "No active warnings or failures were found in this boot.",
     cat_healthy: "Healthy",
+    hw_cpu_title: "PROCESSOR & SCHEDULER",
+    hw_mem_title: "MEMORY & SWAP",
+    hw_gpu_title: "GRAPHICS ADAPTERS",
+    hw_storage_title: "MOUNTED FILESYSTEMS",
+    hw_thermals_title: "THERMAL SENSORS",
 };
 
 const TR: Strings = Strings {
@@ -129,6 +141,7 @@ const TR: Strings = Strings {
     status_attention: "Dikkat Gerekiyor",
     status_issues: "Sorun Bulundu",
     tab_all: "Genel Bakış",
+    tab_hardware: "Donanım",
     tab_history: "Geçmiş",
     tab_settings: "Ayarlar",
     filter_all: "Tüm Kontroller",
@@ -179,6 +192,11 @@ const TR: Strings = Strings {
     all_clear_title: "Her şey yolunda görünüyor",
     all_clear_desc: "Bu açılışta aktif bir uyarı veya hata tespit edilmedi.",
     cat_healthy: "Sağlıklı",
+    hw_cpu_title: "İŞLEMCİ VE ZAMANLAYICI",
+    hw_mem_title: "BELLEK VE TAKAS ALANI",
+    hw_gpu_title: "EKRAN KARTLARI",
+    hw_storage_title: "BAĞLI DOSYA SİSTEMLERİ",
+    hw_thermals_title: "SICAKLIK SENSÖRLERİ",
 };
 
 pub fn tr(lang: Language) -> &'static Strings {

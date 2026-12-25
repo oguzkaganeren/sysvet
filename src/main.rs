@@ -3,6 +3,7 @@ mod autostart;
 mod checks;
 mod cli;
 mod custom_checks;
+mod hardware;
 mod i18n;
 mod model;
 mod report_export;
@@ -51,9 +52,7 @@ fn parse_tab_arg(args: &[String]) -> Option<ui::ActiveTab> {
             return match name.to_lowercase().as_str() {
                 "overview" | "all" => Some(ui::ActiveTab::Overview),
                 "kernel" | "boot" => Some(ui::ActiveTab::Category(model::Category::BootAndKernel)),
-                "drivers" | "hardware" => {
-                    Some(ui::ActiveTab::Category(model::Category::DriversAndHardware))
-                }
+                "drivers" => Some(ui::ActiveTab::Category(model::Category::DriversAndHardware)),
                 "performance" | "gaming" => {
                     Some(ui::ActiveTab::Category(model::Category::Performance))
                 }
@@ -61,6 +60,7 @@ fn parse_tab_arg(args: &[String]) -> Option<ui::ActiveTab> {
                 "security" => Some(ui::ActiveTab::Category(model::Category::Security)),
                 "hygiene" => Some(ui::ActiveTab::Category(model::Category::SystemHygiene)),
                 "packages" => Some(ui::ActiveTab::Category(model::Category::Packages)),
+                "hardware" => Some(ui::ActiveTab::Hardware),
                 "history" => Some(ui::ActiveTab::History),
                 "settings" => Some(ui::ActiveTab::Settings),
                 _ => None,

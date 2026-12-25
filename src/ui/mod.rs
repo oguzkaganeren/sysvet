@@ -1,5 +1,6 @@
 mod boot_chart;
 mod cards;
+mod hardware_view;
 mod header;
 mod history_view;
 mod overview;
@@ -24,6 +25,7 @@ use gpui_kit::{
 use crate::arch_news;
 use crate::autostart;
 use crate::checks;
+use crate::hardware::{self, HardwareSnapshot};
 use crate::i18n;
 use crate::model::{Category, DiagnosticReport, Severity};
 use crate::report_export;
@@ -37,6 +39,7 @@ use crate::ui::theme::{category_icon, palette};
 pub enum ActiveTab {
     Overview,
     Category(Category),
+    Hardware,
     History,
     Settings,
 }
@@ -81,6 +84,7 @@ pub fn run_gui(initial_tab: ActiveTab) {
 
 pub struct SysvetView {
     pub report: Option<DiagnosticReport>,
+    pub hardware: Option<HardwareSnapshot>,
     pub history: Vec<BootSnapshot>,
     pub scanning: bool,
     pub smart_scanning: bool,
@@ -113,6 +117,7 @@ impl SysvetView {
 
         let mut view = Self {
             report: None,
+            hardware: None,
             history: snapshot::load_history(),
             scanning: false,
             smart_scanning: false,
@@ -138,16 +143,18 @@ impl SysvetView {
         cx.notify();
 
         cx.spawn(async move |this, cx| {
-            let (report, history) = cx
+            let (report, hardware, history) = cx
                 .background_executor()
                 .spawn(async {
                     let report = checks::run_all_checks();
+                    let hardware = hardware::collect_hardware_snapshot();
                     let history = snapshot::load_history();
-                    (report, history)
+                    (report, hardware, history)
                 })
                 .await;
             let _ = this.update(cx, |view, cx| {
                 view.report = Some(report);
+                view.hardware = Some(hardware);
                 view.history = history;
                 view.scanning = false;
                 cx.notify();
@@ -473,6 +480,18 @@ impl SysvetView {
                             .child(s.sidebar_tools),
                     )
                     .child(sidebar_nav_item(
+                        "nav-hardware",
+                        s.tab_hardware,
+                        IconName::Cpu,
+                        self.active_tab == ActiveTab::Hardware,
+                        None,
+                        p,
+                        cx.listener(|view, _, _, cx| {
+                            view.active_tab = ActiveTab::Hardware;
+                            cx.notify();
+                        }),
+                    ))
+                    .child(sidebar_nav_item(
                         "nav-history",
                         s.tab_history,
                         IconName::Layers,
@@ -673,6 +692,9 @@ impl Render for SysvetView {
                             .child(match self.active_tab {
                                 ActiveTab::Settings => {
                                     settings_view::render_settings(self, cx).into_any_element()
+                                }
+                                ActiveTab::Hardware => {
+                                    hardware_view::render_hardware(self).into_any_element()
                                 }
                                 ActiveTab::History => {
                                     history_view::render_history(self).into_any_element()
