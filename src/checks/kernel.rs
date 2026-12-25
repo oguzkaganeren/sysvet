@@ -463,8 +463,12 @@ pub fn parse_coredump_list(output: &str) -> Vec<String> {
             if trimmed.is_empty() || trimmed.starts_with("No coredumps found") {
                 return None;
             }
-            // Last whitespace column is typically the executable path.
-            let exe = trimmed.split_whitespace().last()?;
+            // Prefer the token starting with '/' (EXE column), since newer systemd appends a SIZE column.
+            let exe = trimmed
+                .split_whitespace()
+                .rev()
+                .find(|tok| tok.starts_with('/'))
+                .or_else(|| trimmed.split_whitespace().last())?;
             let name = exe.rsplit('/').next().unwrap_or(exe);
             Some(name.to_string())
         })
@@ -511,7 +515,7 @@ mod tests {
 
     #[test]
     fn parses_coredump_executable_names() {
-        let sample = "Fri 2026-12-25 19:00:00 +03 1234 1000 1000 SIGSEGV present /usr/bin/plasmashell\n";
+        let sample = "Fri 2026-12-25 19:00:00 +03 1234 1000 1000 SIGSEGV present /usr/bin/plasmashell 52.6M\n";
         assert_eq!(parse_coredump_list(sample), vec!["plasmashell"]);
     }
 }
