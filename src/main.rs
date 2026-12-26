@@ -10,6 +10,7 @@ mod report_export;
 mod settings;
 mod smart;
 mod snapshot;
+mod sysinfo;
 mod terminal;
 mod tray;
 mod ui;
@@ -24,7 +25,7 @@ fn print_usage() {
     println!();
     println!("Usage:");
     println!("  sysvet                      Launch the desktop GUI");
-    println!("  sysvet --tab <tab>          Launch GUI on a specific tab (overview, kernel, drivers, performance, storage, security, hygiene, packages, history, settings)");
+    println!("  sysvet --tab <tab>          Launch GUI on a specific tab (overview, sysinfo, kernel, drivers, performance, storage, security, hygiene, packages, history, settings)");
     println!("  sysvet --tray               Run as a background system tray status icon");
     println!("  sysvet --smart              Run privileged NVMe/SATA SMART disk scan");
     println!("  sysvet --arch-news          Check Arch Linux news for manual-intervention notices");
@@ -51,6 +52,7 @@ fn parse_tab_arg(args: &[String]) -> Option<ui::ActiveTab> {
         if let Some(name) = val {
             return match name.to_lowercase().as_str() {
                 "overview" | "all" => Some(ui::ActiveTab::Overview),
+                "sysinfo" | "system" | "info" => Some(ui::ActiveTab::SystemInfo),
                 "kernel" | "boot" => Some(ui::ActiveTab::Category(model::Category::BootAndKernel)),
                 "drivers" => Some(ui::ActiveTab::Category(model::Category::DriversAndHardware)),
                 "performance" | "gaming" => {

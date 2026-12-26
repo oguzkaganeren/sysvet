@@ -1,10 +1,11 @@
 use gpui_kit::{
     assets::IconName,
     component::{
-        Disableable as _, Sizable as _,
+        Disableable as _, Icon, Sizable as _,
         button::{Button, ButtonVariants as _},
         h_flex, v_flex,
     },
+    prelude::FluentBuilder as _,
     *,
 };
 
@@ -19,6 +20,7 @@ pub fn render_header(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl In
 
     let page_title = match view.active_tab {
         ActiveTab::Overview => s.tab_all,
+        ActiveTab::SystemInfo => s.tab_sysinfo,
         ActiveTab::Category(cat) => i18n::category_label(lang, cat),
         ActiveTab::Maintenance => s.tab_maintenance,
         ActiveTab::Logs => s.tab_logs,
@@ -54,7 +56,29 @@ pub fn render_header(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl In
                             .text_color(p.text)
                             .child(page_title),
                     )
-                    .child(div().text_xs().text_color(p.text_muted).child(sys_line)),
+                    .child(
+                        h_flex()
+                            .id("header-sys-line")
+                            .items_center()
+                            .gap_1()
+                            .when(view.active_tab != ActiveTab::SystemInfo, |el| {
+                                el.cursor_pointer().on_click(cx.listener(|view, _, _, cx| {
+                                    view.active_tab = ActiveTab::SystemInfo;
+                                    cx.notify();
+                                }))
+                            })
+                            .child(div().text_xs().text_color(p.text_muted).child(sys_line))
+                            .when(
+                                view.active_tab != ActiveTab::SystemInfo && view.report.is_some(),
+                                |el| {
+                                    el.child(
+                                        Icon::new(IconName::ChevronRight)
+                                            .size(px(11.))
+                                            .text_color(p.text_dim),
+                                    )
+                                },
+                            ),
+                    ),
             )
             .child(
                 h_flex()

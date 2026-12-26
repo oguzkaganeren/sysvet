@@ -6,6 +6,7 @@ mod logs_view;
 mod maintenance_view;
 mod overview;
 mod settings_view;
+mod sysinfo_view;
 mod theme;
 
 use std::collections::HashSet;
@@ -33,12 +34,14 @@ use crate::report_export;
 use crate::settings::{AppSettings, Language, NotifyLevel, ThemePreference};
 use crate::smart;
 use crate::snapshot::{self, BootSnapshot};
+use crate::sysinfo::{self, DetailedSystemInfo};
 use crate::terminal;
 use crate::ui::theme::{category_icon, palette};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActiveTab {
     Overview,
+    SystemInfo,
     Category(Category),
     Maintenance,
     Logs,
@@ -86,6 +89,7 @@ pub fn run_gui(initial_tab: ActiveTab) {
 
 pub struct SysvetView {
     pub report: Option<DiagnosticReport>,
+    pub sysinfo: Option<DetailedSystemInfo>,
     pub maintenance: Option<MaintenanceSnapshot>,
     pub boot_logs: Vec<checks::kernel::BootLogEntry>,
     pub show_benign_logs: bool,
@@ -100,6 +104,7 @@ pub struct SysvetView {
     pub search_query: String,
     pub show_ignored: bool,
     pub expanded_cards: HashSet<String>,
+    pub expanded_sysinfo_sections: HashSet<&'static str>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -121,6 +126,7 @@ impl SysvetView {
 
         let mut view = Self {
             report: None,
+            sysinfo: None,
             maintenance: None,
             boot_logs: Vec::new(),
             show_benign_logs: false,
@@ -135,6 +141,7 @@ impl SysvetView {
             search_query: String::new(),
             show_ignored: false,
             expanded_cards: HashSet::new(),
+            expanded_sysinfo_sections: HashSet::new(),
             _subscriptions: vec![sub],
         };
         view.trigger_scan(cx);
@@ -149,18 +156,20 @@ impl SysvetView {
         cx.notify();
 
         cx.spawn(async move |this, cx| {
-            let (report, maintenance, boot_logs, history) = cx
+            let (report, sysinfo, maintenance, boot_logs, history) = cx
                 .background_executor()
                 .spawn(async {
                     let report = checks::run_all_checks();
+                    let sysinfo = sysinfo::collect_detailed_system_info();
                     let maintenance = maintenance::collect_maintenance(&report);
                     let boot_logs = checks::kernel::collect_boot_log_entries();
                     let history = snapshot::load_history();
-                    (report, maintenance, boot_logs, history)
+                    (report, sysinfo, maintenance, boot_logs, history)
                 })
                 .await;
             let _ = this.update(cx, |view, cx| {
                 view.report = Some(report);
+                view.sysinfo = Some(sysinfo);
                 view.maintenance = Some(maintenance);
                 view.boot_logs = boot_logs;
                 view.history = history;
@@ -285,6 +294,36 @@ impl SysvetView {
             self.expanded_cards.insert(check_id.to_string());
         }
         cx.notify();
+    }
+
+    pub fn toggle_sysinfo_section(&mut self, section: &'static str, cx: &mut Context<Self>) {
+        if !self.expanded_sysinfo_sections.remove(section) {
+            self.expanded_sysinfo_sections.insert(section);
+        }
+        cx.notify();
+    }
+
+    pub fn toggle_all_sysinfo_sections(&mut self, cx: &mut Context<Self>) {
+        let all_open = sysinfo_view::ALL_SYSINFO_SECTIONS
+            .iter()
+            .all(|k| self.expanded_sysinfo_sections.contains(k));
+        if all_open {
+            self.expanded_sysinfo_sections.clear();
+        } else {
+            self.expanded_sysinfo_sections
+                .extend(sysinfo_view::ALL_SYSINFO_SECTIONS.iter().copied());
+        }
+        cx.notify();
+    }
+
+    pub fn copy_system_specs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(info) = &self.sysinfo else {
+            return;
+        };
+        let text = info.to_summary_text();
+        cx.write_to_clipboard(ClipboardItem::new_string(text));
+        let s = i18n::tr(self.settings.language);
+        window.push_notification(Notification::success(s.sys_specs_copied_toast), cx);
     }
 
     pub fn copy_command(&mut self, cmd: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -442,6 +481,18 @@ impl SysvetView {
                         p,
                         cx.listener(|view, _, _, cx| {
                             view.active_tab = ActiveTab::Overview;
+                            cx.notify();
+                        }),
+                    ))
+                    .child(sidebar_nav_item(
+                        "nav-sysinfo",
+                        s.tab_sysinfo,
+                        IconName::Monitor,
+                        self.active_tab == ActiveTab::SystemInfo,
+                        None,
+                        p,
+                        cx.listener(|view, _, _, cx| {
+                            view.active_tab = ActiveTab::SystemInfo;
                             cx.notify();
                         }),
                     ))
@@ -748,6 +799,9 @@ impl Render for SysvetView {
                                     .into_any_element(),
                                 ActiveTab::Overview => {
                                     overview::render_overview(self, cx).into_any_element()
+                                }
+                                ActiveTab::SystemInfo => {
+                                    sysinfo_view::render_sysinfo(self, cx).into_any_element()
                                 }
                                 ActiveTab::Category(_) => {
                                     cards::render_checks_section(self, cx).into_any_element()
