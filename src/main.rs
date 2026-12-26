@@ -1,15 +1,21 @@
 mod arch_news;
 mod autostart;
 mod checks;
+mod cleaner;
 mod cli;
 mod custom_checks;
 mod i18n;
 mod maintenance;
 mod model;
+mod monitor;
 mod report_export;
+mod runner;
+mod services;
 mod settings;
 mod smart;
 mod snapshot;
+mod snapshots;
+mod storage_analyzer;
 mod sysinfo;
 mod terminal;
 mod tray;
@@ -21,19 +27,21 @@ use std::process::ExitCode;
 use settings::AppSettings;
 
 fn print_usage() {
-    println!("sysvet — Linux system health & post-update diagnostics");
+    println!("sysvet — Linux system health & maintenance desktop application");
     println!();
     println!("Usage:");
     println!("  sysvet                      Launch the desktop GUI");
-    println!("  sysvet --tab <tab>          Launch GUI on a specific tab (overview, sysinfo, kernel, drivers, performance, storage, security, hygiene, packages, history, settings)");
+    println!("  sysvet --tab <tab>          Launch GUI on a tab (overview, monitor, cleaner, storage, services, diagnostics, settings)");
     println!("  sysvet --tray               Run as a background system tray status icon");
     println!("  sysvet --smart              Run privileged NVMe/SATA SMART disk scan");
     println!("  sysvet --arch-news          Check Arch Linux news for manual-intervention notices");
+    println!("  sysvet --pre-update         Check system readiness before updating");
     println!("  sysvet --init-custom-checks Create ~/.config/sysvet/custom_checks.json starter");
     println!("  sysvet --check              Run diagnostics and print a terminal summary");
     println!("  sysvet --check --json       Run diagnostics and output JSON");
     println!("  sysvet --check --markdown   Run diagnostics and output a privacy-safe Markdown report");
     println!("  sysvet --check --notify     Run silently and send a desktop notification on issues");
+    println!("  sysvet --export-html <file> Export a standalone HTML diagnostic report");
     println!("  sysvet --enable-autostart   Enable post-boot health check on login");
     println!("  sysvet --disable-autostart  Disable post-boot health check on login");
     println!("  sysvet --help               Show this help message");
@@ -52,19 +60,14 @@ fn parse_tab_arg(args: &[String]) -> Option<ui::ActiveTab> {
         if let Some(name) = val {
             return match name.to_lowercase().as_str() {
                 "overview" | "all" => Some(ui::ActiveTab::Overview),
-                "sysinfo" | "system" | "info" => Some(ui::ActiveTab::SystemInfo),
-                "kernel" | "boot" => Some(ui::ActiveTab::Category(model::Category::BootAndKernel)),
-                "drivers" => Some(ui::ActiveTab::Category(model::Category::DriversAndHardware)),
-                "performance" | "gaming" => {
-                    Some(ui::ActiveTab::Category(model::Category::Performance))
+                "monitor" | "sysinfo" | "system" | "info" => Some(ui::ActiveTab::Monitor),
+                "cleaner" | "maintenance" | "cleanup" | "pre-update" => Some(ui::ActiveTab::Cleaner),
+                "storage" | "disk" | "snapshots" | "smart" => Some(ui::ActiveTab::Storage),
+                "services" | "systemd" | "startup" => Some(ui::ActiveTab::Services),
+                "diagnostics" | "health" | "kernel" | "boot" | "drivers" | "performance"
+                | "gaming" | "security" | "hygiene" | "packages" | "logs" | "history" => {
+                    Some(ui::ActiveTab::Diagnostics)
                 }
-                "storage" => Some(ui::ActiveTab::Category(model::Category::Storage)),
-                "security" => Some(ui::ActiveTab::Category(model::Category::Security)),
-                "hygiene" => Some(ui::ActiveTab::Category(model::Category::SystemHygiene)),
-                "packages" => Some(ui::ActiveTab::Category(model::Category::Packages)),
-                "maintenance" | "pre-update" => Some(ui::ActiveTab::Maintenance),
-                "logs" => Some(ui::ActiveTab::Logs),
-                "history" => Some(ui::ActiveTab::History),
                 "settings" => Some(ui::ActiveTab::Settings),
                 _ => None,
             };
@@ -109,19 +112,19 @@ fn main() -> ExitCode {
 
     if args.iter().any(|a| a == "--pre-update") {
         let report = checks::run_all_checks();
-        let maint = maintenance::collect_maintenance(&report);
+        let gate = maintenance::evaluate_pre_update_gate(&report);
         println!(
             "Pre-Update Check: {}",
-            if maint.pre_update.ready {
+            if gate.ready {
                 "READY TO UPDATE"
             } else {
                 "REVIEW BEFORE UPDATING"
             }
         );
-        for (ok, msg) in &maint.pre_update.items {
+        for (ok, msg) in &gate.items {
             println!("  [{}] {msg}", if *ok { "OK" } else { "!!" });
         }
-        return if maint.pre_update.ready {
+        return if gate.ready {
             ExitCode::SUCCESS
         } else {
             ExitCode::from(1)

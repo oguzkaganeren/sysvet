@@ -1,10 +1,9 @@
 use gpui_kit::{
     assets::IconName,
     component::{
-        Icon, Sizable as _,
+        Disableable as _, Icon, Sizable as _,
         button::{Button, ButtonVariants as _},
         h_flex,
-        input::Input,
         scroll::ScrollableElement as _,
         v_flex,
     },
@@ -13,143 +12,11 @@ use gpui_kit::{
 };
 
 use crate::i18n;
-use crate::model::{CheckResult, Severity};
+use crate::model::CheckResult;
+use crate::runner::{CommandStep, TaskSpec};
+use crate::ui::RefreshTarget;
+use crate::ui::SysvetView;
 use crate::ui::theme::{palette, severity_color};
-use crate::ui::{ActiveTab, SeverityFilter, SysvetView};
-
-pub fn render_checks_section(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoElement {
-    let p = palette(view.settings.theme);
-    let lang = view.settings.language;
-    let s = i18n::tr(lang);
-
-    let toolbar = h_flex()
-        .w_full()
-        .flex_wrap()
-        .items_center()
-        .justify_between()
-        .gap_2()
-        .child(
-            h_flex()
-                .flex_wrap()
-                .items_center()
-                .gap_2()
-                .child(
-                    h_flex()
-                        .p_0p5()
-                        .rounded_lg()
-                        .bg(p.surface)
-                        .border_1()
-                        .border_color(p.border)
-                        .gap_1()
-                        .child({
-                            let btn = Button::new("filter-all").xsmall().label(s.filter_all);
-                            let btn = if view.filter == SeverityFilter::All {
-                                btn.primary()
-                            } else {
-                                btn.ghost()
-                            };
-                            btn.on_click(cx.listener(|view, _, _, cx| {
-                                view.filter = SeverityFilter::All;
-                                cx.notify();
-                            }))
-                        })
-                        .child({
-                            let btn = Button::new("filter-problems")
-                                .xsmall()
-                                .label(s.filter_problems);
-                            let btn = if view.filter == SeverityFilter::ProblemsOnly {
-                                btn.primary()
-                            } else {
-                                btn.ghost()
-                            };
-                            btn.on_click(cx.listener(|view, _, _, cx| {
-                                view.filter = SeverityFilter::ProblemsOnly;
-                                cx.notify();
-                            }))
-                        }),
-                )
-                .child(
-                    div()
-                        .w(px(210.))
-                        .child(Input::new(&view.search_input).small()),
-                ),
-        )
-        .child(
-            Button::new("toggle-ignored-vis")
-                .xsmall()
-                .ghost()
-                .label(if view.show_ignored {
-                    s.hide_ignored
-                } else {
-                    s.show_ignored
-                })
-                .on_click(cx.listener(|view, _, _, cx| {
-                    view.show_ignored = !view.show_ignored;
-                    cx.notify();
-                })),
-        );
-
-    let query = view.search_query.trim().to_lowercase();
-    let checks: Vec<&CheckResult> = view
-        .report
-        .as_ref()
-        .map(|r| {
-            r.checks
-                .iter()
-                .filter(|c| match view.active_tab {
-                    ActiveTab::Category(cat) => c.category == cat,
-                    _ => true,
-                })
-                .filter(|c| match view.filter {
-                    SeverityFilter::All => true,
-                    SeverityFilter::ProblemsOnly => c.severity >= Severity::Warn,
-                })
-                .filter(|c| view.show_ignored || !view.settings.is_ignored(&c.id))
-                .filter(|c| {
-                    if query.is_empty() {
-                        return true;
-                    }
-                    c.title.to_lowercase().contains(&query)
-                        || c.summary.to_lowercase().contains(&query)
-                        || c.id.to_lowercase().contains(&query)
-                        || c.details
-                            .as_ref()
-                            .is_some_and(|d| d.to_lowercase().contains(&query))
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-
-    let mut list = v_flex().w_full().gap_2p5().child(toolbar);
-
-    if view.active_tab == ActiveTab::Category(crate::model::Category::BootAndKernel)
-        && let Some(chart) = crate::ui::boot_chart::render_boot_chart(view)
-    {
-        list = list.child(chart);
-    }
-
-    if checks.is_empty() {
-        list = list.child(
-            div()
-                .w_full()
-                .py_10()
-                .rounded_xl()
-                .bg(p.surface)
-                .border_1()
-                .border_color(p.border)
-                .text_center()
-                .text_sm()
-                .text_color(p.text_muted)
-                .child(s.empty_checks),
-        );
-    } else {
-        for (idx, check) in checks.into_iter().enumerate() {
-            list = list.child(render_check_card(view, idx, check, cx));
-        }
-    }
-
-    list
-}
 
 pub fn render_check_card(
     view: &SysvetView,
@@ -168,6 +35,7 @@ pub fn render_check_card(
 
     let check_id_row = check.id.clone();
     let check_id_ignore = check.id.clone();
+    let is_running = view.is_task_running();
 
     let mut body = v_flex()
         .flex_1()
@@ -249,6 +117,7 @@ pub fn render_check_card(
     if expanded {
         if let Some(hint) = &check.fix_hint {
             let cmd_opt = check.fix_command.clone();
+            let title_for_task = check.title.clone();
             body = body.child(
                 v_flex()
                     .w_full()
@@ -262,7 +131,15 @@ pub fn render_check_card(
                     .child(div().text_xs().text_color(p.text).child(hint.clone()))
                     .when_some(cmd_opt, |el, cmd| {
                         let cmd_copy = cmd.clone();
-                        let cmd_run = cmd.clone();
+                        let cmd_term = cmd.clone();
+                        let cmd_app = cmd.clone();
+                        let is_interactive = cmd.contains("pacdiff") || cmd.contains("nano") || cmd.contains("vim");
+                        let needs_root = cmd.trim_start().starts_with("sudo ");
+                        let stripped_cmd = cmd
+                            .trim_start()
+                            .strip_prefix("sudo ")
+                            .unwrap_or(&cmd)
+                            .to_string();
                         el.child(
                             h_flex()
                                 .w_full()
@@ -284,26 +161,55 @@ pub fn render_check_card(
                                                 .text_color(p.pass)
                                                 .child("$"),
                                         )
-                                        .child(
-                                            div()
-                                                .text_xs()
-                                                .text_color(p.accent)
-                                                .child(cmd),
-                                        ),
+                                        .child(div().text_xs().text_color(p.accent).child(cmd_app)),
                                 )
                                 .child(
                                     h_flex()
                                         .items_center()
                                         .gap_1()
+                                        .when(!is_interactive, |row| {
+                                            let label = title_for_task.clone();
+                                            let run_cmd_str = stripped_cmd.clone();
+                                            row.child(
+                                                Button::new(("run-in-app", idx))
+                                                    .xsmall()
+                                                    .primary()
+                                                    .icon(IconName::Play)
+                                                    .disabled(is_running)
+                                                    .label(s.run_in_app)
+                                                    .on_click(cx.listener(
+                                                        move |view, _, window, cx| {
+                                                            let spec = TaskSpec {
+                                                                title: label.clone(),
+                                                                steps: vec![CommandStep {
+                                                                    label: label.clone(),
+                                                                    command: run_cmd_str.clone(),
+                                                                    requires_root: needs_root,
+                                                                }],
+                                                            };
+                                                            view.run_in_app_task(
+                                                                spec,
+                                                                RefreshTarget::Diagnostics,
+                                                                window,
+                                                                cx,
+                                                            );
+                                                        },
+                                                    )),
+                                            )
+                                        })
                                         .child(
-                                            Button::new(("run-cmd", idx))
+                                            Button::new(("run-term", idx))
                                                 .xsmall()
                                                 .ghost()
-                                                .icon(IconName::Play)
+                                                .icon(IconName::Terminal)
                                                 .label(s.run_in_terminal)
-                                                .on_click(cx.listener(move |view, _, window, cx| {
-                                                    view.run_fix_in_terminal(&cmd_run, window, cx);
-                                                })),
+                                                .on_click(cx.listener(
+                                                    move |view, _, window, cx| {
+                                                        view.run_fix_in_terminal(
+                                                            &cmd_term, window, cx,
+                                                        );
+                                                    },
+                                                )),
                                         )
                                         .child(
                                             Button::new(("copy-cmd", idx))
@@ -311,9 +217,11 @@ pub fn render_check_card(
                                                 .ghost()
                                                 .icon(IconName::Copy)
                                                 .label(s.copy_cmd)
-                                                .on_click(cx.listener(move |view, _, window, cx| {
-                                                    view.copy_command(&cmd_copy, window, cx);
-                                                })),
+                                                .on_click(cx.listener(
+                                                    move |view, _, window, cx| {
+                                                        view.copy_command(&cmd_copy, window, cx);
+                                                    },
+                                                )),
                                         ),
                                 ),
                         )
@@ -348,22 +256,19 @@ pub fn render_check_card(
         }
 
         body = body.child(
-            h_flex()
-                .w_full()
-                .justify_end()
-                .child(
-                    Button::new(("ignore-card", idx))
-                        .xsmall()
-                        .ghost()
-                        .label(if ignored {
-                            s.restore_check
-                        } else {
-                            s.ignore_check
-                        })
-                        .on_click(cx.listener(move |view, _, _, cx| {
-                            view.toggle_ignore(&check_id_ignore, cx);
-                        })),
-                ),
+            h_flex().w_full().justify_end().child(
+                Button::new(("ignore-card", idx))
+                    .xsmall()
+                    .ghost()
+                    .label(if ignored {
+                        s.restore_check
+                    } else {
+                        s.ignore_check
+                    })
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        view.toggle_ignore(&check_id_ignore, cx);
+                    })),
+            ),
         );
     }
 

@@ -11,7 +11,7 @@ use gpui_kit::{
 
 use crate::i18n;
 use crate::ui::theme::{format_uptime, palette};
-use crate::ui::{ActiveTab, SysvetView};
+use crate::ui::{ActiveTab, MonitorSubTab, SysvetView};
 
 pub fn render_header(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoElement {
     let p = palette(view.settings.theme);
@@ -19,13 +19,13 @@ pub fn render_header(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl In
     let s = i18n::tr(lang);
 
     let page_title = match view.active_tab {
-        ActiveTab::Overview => s.tab_all,
-        ActiveTab::SystemInfo => s.tab_sysinfo,
-        ActiveTab::Category(cat) => i18n::category_label(lang, cat),
-        ActiveTab::Maintenance => s.tab_maintenance,
-        ActiveTab::Logs => s.tab_logs,
-        ActiveTab::History => s.tab_history,
-        ActiveTab::Settings => s.tab_settings,
+        ActiveTab::Overview => s.nav_overview,
+        ActiveTab::Monitor => s.nav_monitor,
+        ActiveTab::Cleaner => s.nav_cleaner,
+        ActiveTab::Storage => s.nav_storage,
+        ActiveTab::Services => s.nav_services,
+        ActiveTab::Diagnostics => s.nav_diagnostics,
+        ActiveTab::Settings => s.nav_settings,
     };
 
     let sys_line = match &view.report {
@@ -39,75 +39,78 @@ pub fn render_header(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl In
         None => s.scanning_hint.to_string(),
     };
 
-    let mut header = v_flex().w_full().gap_2p5().pb_2().border_b_1().border_color(p.border).child(
-        h_flex()
-            .w_full()
-            .flex_wrap()
-            .items_center()
-            .justify_between()
-            .gap_3()
-            .child(
-                v_flex()
-                    .gap_0p5()
-                    .child(
-                        div()
-                            .text_lg()
-                            .font_weight(FontWeight::BOLD)
-                            .text_color(p.text)
-                            .child(page_title),
-                    )
-                    .child(
-                        h_flex()
-                            .id("header-sys-line")
-                            .items_center()
-                            .gap_1()
-                            .when(view.active_tab != ActiveTab::SystemInfo, |el| {
-                                el.cursor_pointer().on_click(cx.listener(|view, _, _, cx| {
-                                    view.active_tab = ActiveTab::SystemInfo;
+    let mut header = v_flex()
+        .w_full()
+        .gap_2p5()
+        .pb_2()
+        .border_b_1()
+        .border_color(p.border)
+        .child(
+            h_flex()
+                .w_full()
+                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .gap_3()
+                .child(
+                    v_flex()
+                        .gap_0p5()
+                        .child(
+                            div()
+                                .text_lg()
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(p.text)
+                                .child(page_title),
+                        )
+                        .child(
+                            h_flex()
+                                .id("header-sys-line")
+                                .cursor_pointer()
+                                .items_center()
+                                .gap_1()
+                                .on_click(cx.listener(|view, _, _, cx| {
+                                    view.active_tab = ActiveTab::Monitor;
+                                    view.monitor_sub = MonitorSubTab::Specs;
                                     cx.notify();
                                 }))
-                            })
-                            .child(div().text_xs().text_color(p.text_muted).child(sys_line))
-                            .when(
-                                view.active_tab != ActiveTab::SystemInfo && view.report.is_some(),
-                                |el| {
+                                .child(div().text_xs().text_color(p.text_muted).child(sys_line))
+                                .when(view.report.is_some(), |el| {
                                     el.child(
                                         Icon::new(IconName::ChevronRight)
                                             .size(px(11.))
                                             .text_color(p.text_dim),
                                     )
-                                },
-                            ),
-                    ),
-            )
-            .child(
-                h_flex()
-                    .items_center()
-                    .gap_1p5()
-                    .child(
-                        Button::new("copy-report-btn")
-                            .small()
-                            .ghost()
-                            .icon(IconName::Copy)
-                            .disabled(view.report.is_none())
-                            .label(s.copy_report)
-                            .on_click(cx.listener(|view, _, window, cx| {
-                                view.copy_markdown_report(window, cx);
-                            })),
-                    )
-                    .child(
-                        Button::new("rescan-btn")
-                            .small()
-                            .primary()
-                            .icon(IconName::RefreshCw)
-                            .disabled(view.scanning)
-                            .label(if view.scanning { s.scanning } else { s.rescan })
-                            .on_click(cx.listener(|view, _, _, cx| {
-                                view.trigger_scan(cx);
-                            })),
-                    ),
-            ),
-    );
+                                }),
+                        ),
+                )
+                .child(
+                    h_flex()
+                        .items_center()
+                        .gap_1p5()
+                        .child(
+                            Button::new("copy-report-btn")
+                                .small()
+                                .ghost()
+                                .icon(IconName::Copy)
+                                .disabled(view.report.is_none())
+                                .label(s.copy_report)
+                                .on_click(cx.listener(|view, _, window, cx| {
+                                    view.copy_markdown_report(window, cx);
+                                })),
+                        )
+                        .child(
+                            Button::new("rescan-btn")
+                                .small()
+                                .primary()
+                                .icon(IconName::RefreshCw)
+                                .disabled(view.scanning)
+                                .label(if view.scanning { s.scanning } else { s.rescan })
+                                .on_click(cx.listener(|view, _, _, cx| {
+                                    view.trigger_scan(cx);
+                                })),
+                        ),
+                ),
+        );
 
     if let Some(report) = &view.report
         && let Some(diff) = &report.boot_diff

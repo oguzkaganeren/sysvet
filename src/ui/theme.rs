@@ -1,6 +1,6 @@
-use gpui_kit::{Hsla, assets::IconName, rgb};
+use gpui_kit::{Hsla, rgb};
 
-use crate::model::{Category, Severity};
+use crate::model::Severity;
 use crate::settings::ThemePreference;
 
 #[derive(Clone, Copy)]
@@ -77,15 +77,23 @@ pub fn score_color(score: u8, p: Palette) -> Hsla {
     }
 }
 
-pub fn category_icon(category: Category) -> IconName {
-    match category {
-        Category::BootAndKernel => IconName::Cpu,
-        Category::DriversAndHardware => IconName::Gpu,
-        Category::Performance => IconName::Zap,
-        Category::Storage => IconName::Layers,
-        Category::Security => IconName::Power,
-        Category::SystemHygiene => IconName::Sparkles,
-        Category::Packages => IconName::Activity,
+pub fn temp_color(temp_c: f32, p: Palette) -> Hsla {
+    if temp_c >= 82.0 {
+        p.fail
+    } else if temp_c >= 66.0 {
+        p.warn
+    } else {
+        p.pass
+    }
+}
+
+pub fn usage_color(pct: f32, p: Palette) -> Hsla {
+    if pct >= 90.0 {
+        p.fail
+    } else if pct >= 75.0 {
+        p.warn
+    } else {
+        p.accent
     }
 }
 

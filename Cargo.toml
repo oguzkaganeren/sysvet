@@ -1,9 +1,9 @@
 [package]
 name = "sysvet"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2024"
 authors = ["Oguz Kagan Eren <oguzkaganeren@gmail.com>"]
-description = "Linux system health and post-update diagnostic tool with boot diffing and a Rust + gpui-kit desktop interface"
+description = "Actionable Linux system health, cleanup, service management, live monitoring, and diagnostic desktop app built with Rust + gpui-kit"
 license = "MIT"
 repository = "https://github.com/oguzkaganeren/sysvet"
 

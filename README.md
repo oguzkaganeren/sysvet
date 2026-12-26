@@ -1,8 +1,8 @@
 # sysvet
 
-**sysvet** is a fast, native Linux system health and post-update diagnostic application built with **Rust** and **`gpui-kit`**.
+**sysvet** is a fast, native Linux **system health and maintenance** application built with **Rust** and **`gpui-kit`**.
 
-It is designed for rolling-release users (Arch Linux, CachyOS, EndeavourOS, etc.) who want to know immediately after a kernel or system update whether everything booted cleanly, and for Linux newcomers who want a clear check of essential system settings.
+It is designed as a daily-driver maintenance suite focused purely on keeping your system clean, observable, and healthy — **no package installation or system update execution**. Every mutating action runs **in-app** with live streaming output in a collapsible **Console Drawer**, batching privileged steps into a single `pkexec` authorization prompt.
 
 ## Screenshots
 
@@ -12,17 +12,18 @@ It is designed for rolling-release users (Arch Linux, CachyOS, EndeavourOS, etc.
 
 ![sysvet Boot Services Chart](assets/screenshots/boot_chart.png)
 
-## Features
+## Features (v0.5.0)
 
-- **Post-Boot Diff & Boot History Timeline** — Saves a lightweight snapshot per boot, compares `journalctl -b 0` against `-b -1` for brand-new boot errors, tracks kernel upgrades/regressions, and visualizes your last 10 boots in the **History** tab.
-- **Smart Boot & Kernel Diagnostics** — Detects pending kernel reboots, kernel taint flags, missing firmware, failed systemd system/user units, `coredumpctl` application crashes, USB port/over-current errors, and filters known harmless boot noise so users don't get false alarms.
-- **Gaming & Performance Readiness** — Checks Steam/Proton kernel limits (`vm.max_map_count`, `nofile`, `ntsync`, `gamemode`, `mangohud`), discrete GPU PCIe lane width (`x16`/`x8` vs bottlenecked `x4`/`x1`), Vulkan ICD conflicts (`radv` vs `amdvlk`), and `zram`/OOM memory tuning.
-- **Drivers, Display & Network** — Checks DKMS status, GPU drivers & `/dev/dri` + Vulkan, Wayland/X11 & `xdg-desktop-portal`, NVIDIA `nvidia_drm.modeset=1`, VA-API hardware video decode, PipeWire/WirePlumber audio, Bluetooth, DNS lookup latency, IPv4/IPv6, and active VPN interfaces.
-- **Storage, Snapshots & Deep SMART** — Monitors root/home and `/boot`/`/efi` space, read-only mounts, SSD `fstrim.timer`, Btrfs `device stats`, rollback snapshot tooling (Snapper/Timeshift/Limine), reclaimable log/cache bloat, and on-demand privileged NVMe/SATA **Deep SMART** scans (`pkexec smartctl`).
-- **Security Audit & System Hygiene** — Audits externally exposed listening ports (`ss`), SSH & `~/.ssh` permissions, Secure Boot & LUKS status, CPU microcode, swap/zram, NTP sync, firewall, hardware temperatures (`/sys/class/hwmon`), and laptop battery wear.
-- **Arch & CachyOS + Custom Checks** — Checks stale pacman locks, last `pacman -Syu` upgrade age and updated core packages, `.pacnew`/`.pacsave` merges, orphans, pacman cache, on-demand **Arch Linux News** RSS manual-intervention checks, and user-defined checks in `~/.config/sysvet/custom_checks.json`.
-- **Scan Profiles, Quick Actions & System Tray** — One-click **Post-Update / Newcomer / Gaming / Security** profiles, live search, privacy-safe **Copy Report** (`--markdown`), **Run** fix commands directly in your terminal, silent login notifications (`--check --notify`), and a lightweight **System Tray** mode (`--tray`).
-- **Dark / Light Theme & Bilingual UI** — Obsidian dark and crisp light themes, English (default) and full Turkish (`tr`) localization.
+- **Overview Dashboard** — Live CPU/temperature, memory usage, health score, and reclaimable space KPIs alongside quick action cards for Cleaner, Services & Startup, Storage & Snapshots, and active warning/failure cards.
+- **Live Monitor & Hardware Specs** — Real-time CPU (total + per-core), load average, memory/swap sparkline charts, GPU telemetry (AMD/Intel sysfs + NVIDIA `nvidia-smi`), `hwmon` temperature & fan sensors, and a sortable top-processes table with `SIGTERM`/`SIGKILL` controls. Switch to **Hardware Specs** for progressive-disclosure OS, CPU, memory, GPU, board, storage, network, and audio details.
+- **In-App Batch System Cleaner** — Select system & package caches (Pacman `paccache`, AUR helpers `paru`/`yay`/`pikaur`/`trizen`, systemd journal vacuum, crash coredumps, thumbnails, Trash, unused Flatpak runtimes) and developer caches (Cargo, Go, npm, pip, Gradle, Docker) with checkboxes, Safe/All presets, and single-prompt in-app cleanup. Includes:
+  - **Orphan Package Inspector** (Arch) — Lists orphans sorted by installed size with multi-select removal.
+  - **`.pacnew` / `.pacsave` Manager** — View color-coded unified diffs inline, delete obsolete files in-app, or launch `pacdiff` in your terminal for interactive merges.
+  - **Largest `~/.cache` Folders** — Visual breakdown with direct Open and Clean actions.
+- **Storage Analyzer, Snapshots & SMART** — Interactive `du` directory size explorer with mount usage bars, breadcrumb navigation, Open in file manager, and safe Move-to-Trash for user files. Manage **Snapper** / **Timeshift** snapshots (on-demand admin unlock, create, multi-delete) and run privileged NVMe/SATA **SMART** scans.
+- **Services & Startup Manager** — Manage **systemd** system and user services (`Failed`, `Active`, `Enabled`, `All` filters) with Start/Stop/Restart/Enable/Disable and inline `journalctl` log viewer. Toggle XDG autostart apps (`~/.config/autostart` + `/etc/xdg/autostart`) and delete user-defined entries.
+- **Unified Diagnostics, Boot Logs & History** — All health checks (Kernel/Boot, Drivers, Performance, Storage, Security, Hygiene, Packages) in one searchable tab with category filter pills, slowest boot services chart, filtered boot log explorer, boot-to-boot diff & history timeline, and on-demand Arch News advisory checks.
+- **In-App Console Drawer & Tray Mode** — Live streaming stdout/stderr drawer for cleanup/service/snapshot jobs, privacy-safe Markdown/HTML report export, Dark/Light themes, English (default) & Turkish (`tr`) localization, silent login notifications (`--check --notify`), and lightweight system tray mode (`--tray`).
 
 ## Usage
 
@@ -31,8 +32,8 @@ It is designed for rolling-release users (Arch Linux, CachyOS, EndeavourOS, etc.
 sysvet
 
 # Open directly on a specific tab
-# (overview, kernel, drivers, performance, storage, security, hygiene, packages, maintenance, logs, history, settings)
-sysvet --tab maintenance
+# (overview, monitor, cleaner, storage, services, diagnostics, settings)
+sysvet --tab cleaner
 
 # Run as a lightweight background system tray icon
 sysvet --tray
