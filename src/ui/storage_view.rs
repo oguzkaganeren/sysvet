@@ -18,9 +18,12 @@ use crate::i18n;
 use crate::runner::is_safe_user_delete_path;
 use crate::snapshots::{self, SnapshotBackend};
 use crate::storage_analyzer::format_bytes_short;
+use crate::ui::accordion::render_accordion;
 use crate::ui::cards::render_check_card;
 use crate::ui::theme::{palette, usage_color};
 use crate::ui::{RefreshTarget, StorageSubTab, SysvetView};
+
+const DISK_PREVIEW_LIMIT: usize = 15;
 
 pub fn render_storage(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoElement {
     let p = palette(view.settings.theme);
@@ -97,106 +100,114 @@ fn render_analyzer(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl Into
 
     let mut page = v_flex().w_full().gap_3();
 
-    // Mounted filesystems strip
+    // Mounted filesystems collapsed accordion
     if let Some(si) = &view.sysinfo
         && !si.storage.mounts.is_empty()
     {
-        let mounts_card = v_flex()
-            .w_full()
-            .p_3p5()
-            .gap_2()
-            .rounded_lg()
-            .bg(p.surface)
-            .border_1()
-            .border_color(p.border)
-            .child(
-                div()
-                    .text_xs()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(p.text_dim)
-                    .child(s.st_mounts_title),
-            )
-            .child(
-                h_flex()
-                    .w_full()
-                    .flex_wrap()
-                    .gap_2()
-                    .children(si.storage.mounts.iter().enumerate().map(|(idx, m)| {
-                        let pct = if m.total_bytes > 0 {
-                            (m.used_bytes as f32 / m.total_bytes as f32 * 100.0).clamp(0.0, 100.0)
-                        } else {
-                            0.0
-                        };
-                        let c = usage_color(pct, p);
-                        let mp = m.mountpoint.clone();
-                        v_flex()
-                            .w(px(210.))
-                            .flex_grow(1.0)
-                            .p_2p5()
-                            .gap_1p5()
-                            .rounded_md()
-                            .bg(p.surface_code)
-                            .border_1()
-                            .border_color(p.border)
-                            .child(
-                                h_flex()
-                                    .w_full()
-                                    .items_center()
-                                    .justify_between()
-                                    .gap_1()
-                                    .child(
-                                        h_flex()
-                                            .items_center()
-                                            .gap_1p5()
-                                            .child(
-                                                div()
-                                                    .text_xs()
-                                                    .font_weight(FontWeight::SEMIBOLD)
-                                                    .text_color(p.text)
-                                                    .child(m.mountpoint.clone()),
-                                            )
-                                            .child(
-                                                div()
-                                                    .text_xs()
-                                                    .text_color(p.text_dim)
-                                                    .child(m.fs_type.clone()),
-                                            ),
-                                    )
-                                    .child(
-                                        Button::new(("mnt-browse", idx))
-                                            .xsmall()
-                                            .ghost()
-                                            .label(s.st_browse)
-                                            .on_click(cx.listener(move |view, _, _, cx| {
-                                                view.analyze_dir(mp.clone().into(), cx);
-                                            })),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .w_full()
-                                    .h(px(4.))
-                                    .rounded_full()
-                                    .bg(p.border)
-                                    .overflow_hidden()
-                                    .child(
-                                        div()
-                                            .h_full()
-                                            .w(relative((pct / 100.0).clamp(0.02, 1.0)))
-                                            .rounded_full()
-                                            .bg(c),
-                                    ),
-                            )
-                            .child(
-                                div().text_xs().text_color(p.text_muted).child(format!(
-                                    "{} / {} ({pct:.0}%)",
-                                    format_bytes_short(m.used_bytes),
-                                    format_bytes_short(m.total_bytes)
-                                )),
-                            )
-                    })),
-            );
-        page = page.child(mounts_card);
+        let max_pct = si
+            .storage
+            .mounts
+            .iter()
+            .filter(|m| m.total_bytes > 0)
+            .map(|m| (m.used_bytes as f32 / m.total_bytes as f32 * 100.0).clamp(0.0, 100.0))
+            .fold(0.0f32, f32::max);
+        let summary = format!(
+            "{} mount(s) · highest {max_pct:.0}%",
+            si.storage.mounts.len()
+        );
+        let mounts_open = view.expanded_sections.contains("st_mounts");
+        let mounts_body = mounts_open.then(|| {
+            h_flex()
+                .w_full()
+                .flex_wrap()
+                .gap_2()
+                .children(si.storage.mounts.iter().enumerate().map(|(idx, m)| {
+                    let pct = if m.total_bytes > 0 {
+                        (m.used_bytes as f32 / m.total_bytes as f32 * 100.0).clamp(0.0, 100.0)
+                    } else {
+                        0.0
+                    };
+                    let c = usage_color(pct, p);
+                    let mp = m.mountpoint.clone();
+                    v_flex()
+                        .w(px(210.))
+                        .flex_grow(1.0)
+                        .p_2p5()
+                        .gap_1p5()
+                        .rounded_md()
+                        .bg(p.surface_code)
+                        .border_1()
+                        .border_color(p.border)
+                        .child(
+                            h_flex()
+                                .w_full()
+                                .items_center()
+                                .justify_between()
+                                .gap_1()
+                                .child(
+                                    h_flex()
+                                        .items_center()
+                                        .gap_1p5()
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .text_color(p.text)
+                                                .child(m.mountpoint.clone()),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .text_color(p.text_dim)
+                                                .child(m.fs_type.clone()),
+                                        ),
+                                )
+                                .child(
+                                    Button::new(("mnt-browse", idx))
+                                        .xsmall()
+                                        .ghost()
+                                        .label(s.st_browse)
+                                        .on_click(cx.listener(move |view, _, _, cx| {
+                                            view.analyze_dir(mp.clone().into(), cx);
+                                        })),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .w_full()
+                                .h(px(4.))
+                                .rounded_full()
+                                .bg(p.border)
+                                .overflow_hidden()
+                                .child(
+                                    div()
+                                        .h_full()
+                                        .w(relative((pct / 100.0).clamp(0.02, 1.0)))
+                                        .rounded_full()
+                                        .bg(c),
+                                ),
+                        )
+                        .child(
+                            div().text_xs().text_color(p.text_muted).child(format!(
+                                "{} / {} ({pct:.0}%)",
+                                format_bytes_short(m.used_bytes),
+                                format_bytes_short(m.total_bytes)
+                            )),
+                        )
+                }))
+                .into_any_element()
+        });
+        page = page.child(render_accordion(
+            "st-acc-mounts",
+            IconName::HardDrive,
+            s.st_mounts_title,
+            summary,
+            Some((format!("{max_pct:.0}%"), usage_color(max_pct, p))),
+            mounts_open,
+            p,
+            cx.listener(|view, _, _, cx| view.toggle_section("st_mounts", cx)),
+            mounts_body,
+        ));
     }
 
     // Quick jump chips + current path bar
@@ -325,38 +336,48 @@ fn render_analyzer(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl Into
         .unwrap_or(1)
         .max(1);
 
+    let total_entries = analysis.entries.len();
+    let visible_limit = if view.show_all_disk_entries {
+        total_entries
+    } else {
+        DISK_PREVIEW_LIMIT
+    };
+
     let entries_card = v_flex()
         .w_full()
-        .p_3()
-        .gap_1p5()
+        .p_2p5()
+        .gap_1()
         .rounded_lg()
         .bg(p.surface)
         .border_1()
         .border_color(p.border)
-        .children(analysis.entries.iter().enumerate().map(|(idx, entry)| {
-            let ratio = (entry.size_bytes as f32 / max_bytes as f32).clamp(0.02, 1.0);
-            let pct = if analysis.total_bytes > 0 {
-                (entry.size_bytes as f32 / analysis.total_bytes as f32 * 100.0).clamp(0.0, 100.0)
-            } else {
-                0.0
-            };
-            let drill_path = entry.path.clone();
-            let open_path = entry.path.clone();
-            let trash_path = entry.path.clone();
-            let can_trash = home
-                .as_deref()
-                .is_some_and(|h| is_safe_user_delete_path(Path::new(&entry.path), h));
+        .children(
+            analysis
+                .entries
+                .iter()
+                .take(visible_limit)
+                .enumerate()
+                .map(|(idx, entry)| {
+                    let ratio = (entry.size_bytes as f32 / max_bytes as f32).clamp(0.03, 1.0);
+                    let pct = if analysis.total_bytes > 0 {
+                        (entry.size_bytes as f32 / analysis.total_bytes as f32 * 100.0)
+                            .clamp(0.0, 100.0)
+                    } else {
+                        0.0
+                    };
+                    let drill_path = entry.path.clone();
+                    let open_path = entry.path.clone();
+                    let trash_path = entry.path.clone();
+                    let can_trash = home
+                        .as_deref()
+                        .is_some_and(|h| is_safe_user_delete_path(Path::new(&entry.path), h));
 
-            v_flex()
-                .w_full()
-                .p_2()
-                .gap_1()
-                .rounded_md()
-                .bg(p.surface_code.opacity(0.65))
-                .child(
                     h_flex()
                         .w_full()
-                        .flex_wrap()
+                        .px_2()
+                        .py_1p5()
+                        .rounded_md()
+                        .bg(p.surface_code.opacity(0.6))
                         .items_center()
                         .justify_between()
                         .gap_2()
@@ -370,6 +391,7 @@ fn render_analyzer(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl Into
                                 .when(entry.is_dir, |el| {
                                     el.cursor_pointer().on_click(cx.listener(
                                         move |view, _, _, cx| {
+                                            view.show_all_disk_entries = false;
                                             view.analyze_dir(drill_path.clone().into(), cx);
                                         },
                                     ))
@@ -389,6 +411,8 @@ fn render_analyzer(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl Into
                                 )
                                 .child(
                                     div()
+                                        .flex_1()
+                                        .min_w_0()
                                         .text_xs()
                                         .font_weight(FontWeight::MEDIUM)
                                         .text_color(p.text)
@@ -397,16 +421,36 @@ fn render_analyzer(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl Into
                         )
                         .child(
                             h_flex()
+                                .flex_shrink_0()
                                 .items_center()
-                                .gap_1p5()
+                                .gap_2()
                                 .child(
                                     div()
+                                        .w(px(64.))
+                                        .h(px(4.))
+                                        .rounded_full()
+                                        .bg(p.border)
+                                        .overflow_hidden()
+                                        .child(
+                                            div()
+                                                .h_full()
+                                                .w(relative(ratio))
+                                                .rounded_full()
+                                                .bg(p.accent.opacity(0.85)),
+                                        ),
+                                )
+                                .child(
+                                    div()
+                                        .w(px(30.))
+                                        .text_right()
                                         .text_xs()
                                         .text_color(p.text_dim)
                                         .child(format!("{pct:.0}%")),
                                 )
                                 .child(
                                     div()
+                                        .w(px(62.))
+                                        .text_right()
                                         .text_xs()
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .text_color(p.text_muted)
@@ -427,7 +471,6 @@ fn render_analyzer(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl Into
                                             .xsmall()
                                             .ghost()
                                             .icon(IconName::Trash)
-                                            .label(s.st_trash)
                                             .on_click(cx.listener(move |view, _, window, cx| {
                                                 view.trash_disk_entry(
                                                     Path::new(&trash_path),
@@ -437,24 +480,27 @@ fn render_analyzer(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl Into
                                             })),
                                     )
                                 }),
-                        ),
-                )
-                .child(
-                    div()
-                        .w_full()
-                        .h(px(3.))
-                        .rounded_full()
-                        .bg(p.border)
-                        .overflow_hidden()
-                        .child(
-                            div()
-                                .h_full()
-                                .w(relative(ratio))
-                                .rounded_full()
-                                .bg(p.accent.opacity(0.85)),
-                        ),
-                )
-        }));
+                        )
+                }),
+        )
+        .when(total_entries > DISK_PREVIEW_LIMIT, |el| {
+            el.child(
+                h_flex().w_full().pt_1().justify_center().child(
+                    Button::new("disk-toggle-all")
+                        .xsmall()
+                        .ghost()
+                        .label(if view.show_all_disk_entries {
+                            s.show_less.to_string()
+                        } else {
+                            format!("{} {total_entries}", s.show_all_prefix)
+                        })
+                        .on_click(cx.listener(|view, _, _, cx| {
+                            view.show_all_disk_entries = !view.show_all_disk_entries;
+                            cx.notify();
+                        })),
+                ),
+            )
+        });
 
     page.child(entries_card)
 }

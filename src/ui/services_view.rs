@@ -18,6 +18,8 @@ use crate::services::{self, ServiceAction, UnitScope};
 use crate::ui::theme::palette;
 use crate::ui::{RefreshTarget, ServiceFilter, ServicesSubTab, SysvetView};
 
+const SERVICES_PREVIEW_LIMIT: usize = 40;
+
 pub fn render_services(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoElement {
     let p = palette(view.settings.theme);
     let s = i18n::tr(view.settings.language);
@@ -96,6 +98,8 @@ fn render_units(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoEle
                                 b.ghost()
                             };
                             b.on_click(cx.listener(|view, _, _, cx| {
+                                view.show_all_services = false;
+                                view.expanded_service_unit = None;
                                 view.set_service_scope(UnitScope::System, cx);
                             }))
                         })
@@ -107,6 +111,8 @@ fn render_units(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoEle
                                 b.ghost()
                             };
                             b.on_click(cx.listener(|view, _, _, cx| {
+                                view.show_all_services = false;
+                                view.expanded_service_unit = None;
                                 view.set_service_scope(UnitScope::User, cx);
                             }))
                         }),
@@ -133,6 +139,7 @@ fn render_units(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoEle
                             };
                             b.on_click(cx.listener(|view, _, _, cx| {
                                 view.service_filter = ServiceFilter::Failed;
+                                view.show_all_services = false;
                                 cx.notify();
                             }))
                         })
@@ -145,6 +152,7 @@ fn render_units(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoEle
                             };
                             b.on_click(cx.listener(|view, _, _, cx| {
                                 view.service_filter = ServiceFilter::Active;
+                                view.show_all_services = false;
                                 cx.notify();
                             }))
                         })
@@ -157,6 +165,7 @@ fn render_units(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoEle
                             };
                             b.on_click(cx.listener(|view, _, _, cx| {
                                 view.service_filter = ServiceFilter::Enabled;
+                                view.show_all_services = false;
                                 cx.notify();
                             }))
                         })
@@ -169,6 +178,7 @@ fn render_units(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoEle
                             };
                             b.on_click(cx.listener(|view, _, _, cx| {
                                 view.service_filter = ServiceFilter::All;
+                                view.show_all_services = false;
                                 cx.notify();
                             }))
                         }),
@@ -192,7 +202,7 @@ fn render_units(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoEle
                 ),
         );
 
-    let mut page = v_flex().w_full().gap_2p5().child(toolbar);
+    let mut page = v_flex().w_full().gap_2().child(toolbar);
 
     if let Some(err) = &view.services_error {
         return page.child(
@@ -210,7 +220,7 @@ fn render_units(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoEle
     }
 
     let query = view.search_query.trim().to_lowercase();
-    let filtered: Vec<_> = view
+    let matched: Vec<_> = view
         .services_list
         .iter()
         .filter(|u| match view.service_filter {
@@ -226,10 +236,10 @@ fn render_units(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoEle
             u.name.to_lowercase().contains(&query)
                 || u.description.to_lowercase().contains(&query)
         })
-        .take(150)
         .collect();
 
-    if filtered.is_empty() {
+    let total = matched.len();
+    if total == 0 {
         return page.child(
             div()
                 .w_full()
@@ -245,8 +255,29 @@ fn render_units(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoEle
         );
     }
 
+    page = page.child(
+        div()
+            .text_xs()
+            .text_color(p.text_dim)
+            .child(format!("{}  ·  {total}", s.svc_click_hint)),
+    );
+
+    let limit = if view.show_all_services || !query.is_empty() {
+        total
+    } else {
+        SERVICES_PREVIEW_LIMIT
+    };
     let scope = view.service_scope;
-    for (idx, unit) in filtered.into_iter().enumerate() {
+
+    let mut list_card = v_flex()
+        .w_full()
+        .rounded_lg()
+        .bg(p.surface)
+        .border_1()
+        .border_color(p.border)
+        .overflow_hidden();
+
+    for (idx, unit) in matched.into_iter().take(limit).enumerate() {
         let dot_color = if unit.is_failed() {
             p.fail
         } else if unit.is_active() {
@@ -255,6 +286,7 @@ fn render_units(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoEle
             p.text_dim
         };
 
+        let unit_toggle = unit.name.clone();
         let unit_start_stop = unit.name.clone();
         let unit_restart = unit.name.clone();
         let unit_enable = unit.name.clone();
@@ -262,164 +294,139 @@ fn render_units(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoEle
         let active = unit.is_active();
         let enabled = unit.is_enabled();
         let can_enable = unit.can_toggle_enable();
+        let row_open = view.expanded_service_unit.as_deref() == Some(unit.name.as_str());
         let logs_open = view.expanded_service_log.as_deref() == Some(unit.name.as_str());
 
-        page = page.child(
+        list_card = list_card.child(
             v_flex()
                 .w_full()
-                .p_3()
-                .gap_2()
-                .rounded_lg()
-                .bg(p.surface)
-                .border_1()
-                .border_color(if unit.is_failed() {
-                    p.fail.opacity(0.45)
-                } else {
-                    p.border
-                })
+                .border_b_1()
+                .border_color(p.border.opacity(0.5))
                 .child(
                     h_flex()
+                        .id(("svc-row", idx))
                         .w_full()
-                        .flex_wrap()
+                        .px_3()
+                        .py_2()
+                        .cursor_pointer()
                         .items_center()
                         .justify_between()
                         .gap_2()
+                        .bg(if row_open {
+                            p.surface_code
+                        } else {
+                            gpui_kit::transparent_black()
+                        })
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            if view.expanded_service_unit.as_deref() == Some(unit_toggle.as_str()) {
+                                view.expanded_service_unit = None;
+                            } else {
+                                view.expanded_service_unit = Some(unit_toggle.clone());
+                            }
+                            cx.notify();
+                        }))
                         .child(
-                            v_flex()
+                            h_flex()
                                 .flex_1()
                                 .min_w_0()
-                                .gap_0p5()
+                                .items_center()
+                                .gap_2()
+                                .child(div().size(px(7.)).flex_shrink_0().rounded_full().bg(dot_color))
                                 .child(
-                                    h_flex()
-                                        .flex_wrap()
-                                        .items_center()
-                                        .gap_2()
-                                        .child(div().size(px(7.)).rounded_full().bg(dot_color))
-                                        .child(
-                                            div()
-                                                .text_xs()
-                                                .font_weight(FontWeight::SEMIBOLD)
-                                                .text_color(p.text)
-                                                .child(unit.name.clone()),
-                                        )
-                                        .child(
-                                            div()
-                                                .px_1p5()
-                                                .py_0p5()
-                                                .rounded_sm()
-                                                .bg(p.surface_code)
-                                                .border_1()
-                                                .border_color(p.border)
-                                                .text_xs()
-                                                .text_color(dot_color)
-                                                .child(format!(
-                                                    "{} ({})",
-                                                    unit.active_state, unit.sub_state
-                                                )),
-                                        )
-                                        .child(
-                                            div()
-                                                .px_1p5()
-                                                .py_0p5()
-                                                .rounded_sm()
-                                                .bg(p.surface_code)
-                                                .text_xs()
-                                                .text_color(if enabled {
-                                                    p.accent
-                                                } else {
-                                                    p.text_dim
-                                                })
-                                                .child(unit.enabled_state.clone()),
-                                        ),
+                                    div()
+                                        .text_xs()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(p.text)
+                                        .child(unit.name.clone()),
                                 )
                                 .when(!unit.description.is_empty(), |el| {
                                     el.child(
                                         div()
+                                            .flex_1()
+                                            .min_w_0()
                                             .text_xs()
-                                            .text_color(p.text_muted)
-                                            .child(unit.description.clone()),
+                                            .text_color(p.text_dim)
+                                            .child(shorten_line(&unit.description, 56)),
                                     )
                                 }),
                         )
                         .child(
                             h_flex()
-                                .flex_wrap()
+                                .flex_shrink_0()
                                 .items_center()
-                                .gap_1()
+                                .gap_1p5()
                                 .child(
-                                    Button::new(("svc-ss", idx))
-                                        .xsmall()
-                                        .ghost()
-                                        .icon(if active {
-                                            IconName::Square
-                                        } else {
-                                            IconName::Play
-                                        })
-                                        .disabled(is_running)
-                                        .label(if active { s.svc_stop } else { s.svc_start })
-                                        .on_click(cx.listener(move |view, _, window, cx| {
-                                            let act = if active {
-                                                ServiceAction::Stop
-                                            } else {
-                                                ServiceAction::Start
-                                            };
-                                            if let Some(spec) = services::build_service_action_task(
-                                                scope,
-                                                &unit_start_stop,
-                                                act,
-                                            ) {
-                                                view.run_in_app_task(
-                                                    spec,
-                                                    RefreshTarget::Services,
-                                                    window,
-                                                    cx,
-                                                );
-                                            }
-                                        })),
+                                    div()
+                                        .px_1p5()
+                                        .py_0p5()
+                                        .rounded_sm()
+                                        .bg(dot_color.opacity(0.14))
+                                        .text_xs()
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(dot_color)
+                                        .child(unit.active_state.clone()),
                                 )
                                 .child(
-                                    Button::new(("svc-rst", idx))
-                                        .xsmall()
-                                        .ghost()
-                                        .icon(IconName::RotateCw)
-                                        .disabled(is_running)
-                                        .label(s.svc_restart)
-                                        .on_click(cx.listener(move |view, _, window, cx| {
-                                            if let Some(spec) = services::build_service_action_task(
-                                                scope,
-                                                &unit_restart,
-                                                ServiceAction::Restart,
-                                            ) {
-                                                view.run_in_app_task(
-                                                    spec,
-                                                    RefreshTarget::Services,
-                                                    window,
-                                                    cx,
-                                                );
-                                            }
-                                        })),
+                                    Icon::new(if row_open {
+                                        IconName::ChevronUp
+                                    } else {
+                                        IconName::ChevronDown
+                                    })
+                                    .size(px(12.))
+                                    .text_color(p.text_dim),
+                                ),
+                        ),
+                )
+                .when(row_open, |el| {
+                    el.child(
+                        v_flex()
+                            .w_full()
+                            .px_3()
+                            .py_2p5()
+                            .gap_2()
+                            .bg(p.surface_code)
+                            .border_t_1()
+                            .border_color(p.border.opacity(0.6))
+                            .when(!unit.description.is_empty(), |el2| {
+                                el2.child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(p.text_muted)
+                                        .child(format!(
+                                            "{}  ·  {} ({}) · boot: {}",
+                                            unit.description,
+                                            unit.active_state,
+                                            unit.sub_state,
+                                            unit.enabled_state
+                                        )),
                                 )
-                                .when(can_enable, |el| {
-                                    el.child(
-                                        Button::new(("svc-en", idx))
+                            })
+                            .child(
+                                h_flex()
+                                    .flex_wrap()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .child(
+                                        Button::new(("svc-ss", idx))
                                             .xsmall()
-                                            .ghost()
-                                            .disabled(is_running)
-                                            .label(if enabled {
-                                                s.svc_disable
+                                            .primary()
+                                            .icon(if active {
+                                                IconName::Square
                                             } else {
-                                                s.svc_enable
+                                                IconName::Play
                                             })
+                                            .disabled(is_running)
+                                            .label(if active { s.svc_stop } else { s.svc_start })
                                             .on_click(cx.listener(move |view, _, window, cx| {
-                                                let act = if enabled {
-                                                    ServiceAction::Disable
+                                                let act = if active {
+                                                    ServiceAction::Stop
                                                 } else {
-                                                    ServiceAction::Enable
+                                                    ServiceAction::Start
                                                 };
                                                 if let Some(spec) =
                                                     services::build_service_action_task(
                                                         scope,
-                                                        &unit_enable,
+                                                        &unit_start_stop,
                                                         act,
                                                     )
                                                 {
@@ -432,65 +439,145 @@ fn render_units(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoEle
                                                 }
                                             })),
                                     )
-                                })
-                                .child(
-                                    Button::new(("svc-log", idx))
-                                        .xsmall()
-                                        .ghost()
-                                        .icon(IconName::FileText)
-                                        .label(s.svc_logs)
-                                        .on_click(cx.listener(move |view, _, _, cx| {
-                                            view.toggle_service_logs(&unit_logs, cx);
-                                        })),
-                                ),
-                        ),
-                )
-                .when(logs_open, |el| {
-                    let text = view.expanded_service_log_text.clone();
-                    let copy_text = text.clone();
-                    el.child(
-                        v_flex()
-                            .w_full()
-                            .gap_1()
-                            .p_2()
-                            .rounded_md()
-                            .bg(p.surface_code)
-                            .border_1()
-                            .border_color(p.border)
-                            .child(
-                                h_flex()
-                                    .w_full()
-                                    .justify_end()
                                     .child(
-                                        Button::new(("svc-log-copy", idx))
+                                        Button::new(("svc-rst", idx))
                                             .xsmall()
                                             .ghost()
-                                            .icon(IconName::Copy)
-                                            .label(s.copy_cmd)
+                                            .icon(IconName::RotateCw)
+                                            .disabled(is_running)
+                                            .label(s.svc_restart)
                                             .on_click(cx.listener(move |view, _, window, cx| {
-                                                view.copy_command(&copy_text, window, cx);
+                                                if let Some(spec) =
+                                                    services::build_service_action_task(
+                                                        scope,
+                                                        &unit_restart,
+                                                        ServiceAction::Restart,
+                                                    )
+                                                {
+                                                    view.run_in_app_task(
+                                                        spec,
+                                                        RefreshTarget::Services,
+                                                        window,
+                                                        cx,
+                                                    );
+                                                }
+                                            })),
+                                    )
+                                    .when(can_enable, |el2| {
+                                        el2.child(
+                                            Button::new(("svc-en", idx))
+                                                .xsmall()
+                                                .ghost()
+                                                .disabled(is_running)
+                                                .label(if enabled {
+                                                    s.svc_disable
+                                                } else {
+                                                    s.svc_enable
+                                                })
+                                                .on_click(cx.listener(
+                                                    move |view, _, window, cx| {
+                                                        let act = if enabled {
+                                                            ServiceAction::Disable
+                                                        } else {
+                                                            ServiceAction::Enable
+                                                        };
+                                                        if let Some(spec) =
+                                                            services::build_service_action_task(
+                                                                scope,
+                                                                &unit_enable,
+                                                                act,
+                                                            )
+                                                        {
+                                                            view.run_in_app_task(
+                                                                spec,
+                                                                RefreshTarget::Services,
+                                                                window,
+                                                                cx,
+                                                            );
+                                                        }
+                                                    },
+                                                )),
+                                        )
+                                    })
+                                    .child(
+                                        Button::new(("svc-log", idx))
+                                            .xsmall()
+                                            .ghost()
+                                            .icon(IconName::FileText)
+                                            .label(s.svc_logs)
+                                            .on_click(cx.listener(move |view, _, _, cx| {
+                                                view.toggle_service_logs(&unit_logs, cx);
                                             })),
                                     ),
                             )
-                            .child(
-                                div()
-                                    .id(("svc-log-scroll", idx))
-                                    .w_full()
-                                    .max_h(px(180.))
-                                    .overflow_y_scrollbar()
-                                    .child(
-                                        v_flex().w_full().gap_0p5().children(text.lines().map(
-                                            |line| {
-                                                div()
-                                                    .text_xs()
-                                                    .text_color(p.text_muted)
-                                                    .child(line.to_string())
-                                            },
-                                        )),
-                                    ),
-                            ),
+                            .when(logs_open, |el2| {
+                                let text = view.expanded_service_log_text.clone();
+                                let copy_text = text.clone();
+                                el2.child(
+                                    v_flex()
+                                        .w_full()
+                                        .gap_1()
+                                        .p_2()
+                                        .rounded_md()
+                                        .bg(p.canvas)
+                                        .border_1()
+                                        .border_color(p.border)
+                                        .child(
+                                            h_flex().w_full().justify_end().child(
+                                                Button::new(("svc-log-copy", idx))
+                                                    .xsmall()
+                                                    .ghost()
+                                                    .icon(IconName::Copy)
+                                                    .label(s.copy_cmd)
+                                                    .on_click(cx.listener(
+                                                        move |view, _, window, cx| {
+                                                            view.copy_command(
+                                                                &copy_text, window, cx,
+                                                            );
+                                                        },
+                                                    )),
+                                            ),
+                                        )
+                                        .child(
+                                            div()
+                                                .id(("svc-log-scroll", idx))
+                                                .w_full()
+                                                .max_h(px(180.))
+                                                .overflow_y_scrollbar()
+                                                .child(v_flex().w_full().gap_0p5().children(
+                                                    text.lines().map(|line| {
+                                                        div()
+                                                            .text_xs()
+                                                            .text_color(p.text_muted)
+                                                            .child(line.to_string())
+                                                    }),
+                                                )),
+                                        ),
+                                )
+                            }),
                     )
                 }),
+        );
+    }
+
+    page = page.child(list_card);
+
+    if total > SERVICES_PREVIEW_LIMIT && query.is_empty() {
+        page = page.child(
+            h_flex().w_full().justify_center().child(
+                Button::new("svc-toggle-all")
+                    .xsmall()
+                    .ghost()
+                    .label(if view.show_all_services {
+                        s.show_less.to_string()
+                    } else {
+                        format!("{} {total}", s.show_all_prefix)
+                    })
+                    .on_click(cx.listener(|view, _, _, cx| {
+                        view.show_all_services = !view.show_all_services;
+                        cx.notify();
+                    })),
+            ),
         );
     }
 
@@ -533,7 +620,7 @@ fn render_startup(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoE
         })
         .collect();
 
-    let mut page = v_flex().w_full().gap_2p5().child(toolbar);
+    let page = v_flex().w_full().gap_2p5().child(toolbar);
 
     if apps.is_empty() {
         return page.child(
@@ -551,104 +638,81 @@ fn render_startup(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoE
         );
     }
 
+    let mut list_card = v_flex()
+        .w_full()
+        .rounded_lg()
+        .bg(p.surface)
+        .border_1()
+        .border_color(p.border)
+        .overflow_hidden();
+
     for (idx, app) in apps.into_iter().enumerate() {
+        let app_key = app.user_path.to_string_lossy().into_owned();
+        let app_key_toggle = app_key.clone();
         let app_toggle = app.clone();
         let app_del = app.clone();
-        page = page.child(
-            h_flex()
+        let expanded = view.expanded_startup_app.as_deref() == Some(app_key.as_str());
+
+        list_card = list_card.child(
+            v_flex()
                 .w_full()
-                .flex_wrap()
-                .p_3()
-                .gap_3()
-                .rounded_lg()
-                .bg(p.surface)
-                .border_1()
-                .border_color(p.border)
-                .items_center()
-                .justify_between()
+                .border_b_1()
+                .border_color(p.border.opacity(0.5))
                 .child(
                     h_flex()
-                        .flex_1()
-                        .min_w_0()
+                        .w_full()
+                        .px_3()
+                        .py_2()
+                        .gap_3()
                         .items_center()
-                        .gap_2p5()
+                        .justify_between()
                         .child(
-                            Icon::new(IconName::Power)
-                                .size(px(14.))
-                                .text_color(if app.enabled { p.pass } else { p.text_dim }),
-                        )
-                        .child(
-                            v_flex()
+                            h_flex()
+                                .id(("startup-row", idx))
                                 .flex_1()
                                 .min_w_0()
-                                .gap_0p5()
+                                .cursor_pointer()
+                                .items_center()
+                                .gap_2()
+                                .on_click(cx.listener(move |view, _, _, cx| {
+                                    if view.expanded_startup_app.as_deref()
+                                        == Some(app_key_toggle.as_str())
+                                    {
+                                        view.expanded_startup_app = None;
+                                    } else {
+                                        view.expanded_startup_app = Some(app_key_toggle.clone());
+                                    }
+                                    cx.notify();
+                                }))
                                 .child(
-                                    h_flex()
-                                        .flex_wrap()
-                                        .items_center()
-                                        .gap_2()
-                                        .child(
-                                            div()
-                                                .text_sm()
-                                                .font_weight(FontWeight::SEMIBOLD)
-                                                .text_color(if app.enabled {
-                                                    p.text
-                                                } else {
-                                                    p.text_dim
-                                                })
-                                                .child(app.name.clone()),
-                                        )
-                                        .child(
-                                            div()
-                                                .px_1p5()
-                                                .py_0p5()
-                                                .rounded_sm()
-                                                .bg(p.surface_code)
-                                                .border_1()
-                                                .border_color(p.border)
-                                                .text_xs()
-                                                .text_color(p.text_dim)
-                                                .child(if app.is_system {
-                                                    s.svc_system_badge
-                                                } else {
-                                                    s.svc_user_badge
-                                                }),
-                                        ),
+                                    Icon::new(IconName::Power)
+                                        .size(px(14.))
+                                        .text_color(if app.enabled { p.pass } else { p.text_dim }),
                                 )
-                                .when(!app.comment.is_empty(), |el| {
-                                    el.child(
-                                        div()
-                                            .text_xs()
-                                            .text_color(p.text_muted)
-                                            .child(app.comment.clone()),
-                                    )
-                                })
-                                .when(!app.exec.is_empty(), |el| {
-                                    el.child(
-                                        div()
-                                            .text_xs()
-                                            .text_color(p.text_dim)
-                                            .child(app.exec.clone()),
-                                    )
-                                }),
-                        ),
-                )
-                .child(
-                    h_flex()
-                        .items_center()
-                        .gap_2()
-                        .when(!app.is_system, |el| {
-                            el.child(
-                                Button::new(("startup-del", idx))
-                                    .xsmall()
-                                    .ghost()
-                                    .icon(IconName::Trash)
-                                    .label(s.svc_remove)
-                                    .on_click(cx.listener(move |view, _, window, cx| {
-                                        view.delete_startup_app(&app_del, window, cx);
-                                    })),
-                            )
-                        })
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(if app.enabled { p.text } else { p.text_dim })
+                                        .child(app.name.clone()),
+                                )
+                                .child(
+                                    div()
+                                        .px_1p5()
+                                        .py_0p5()
+                                        .rounded_sm()
+                                        .bg(p.surface_code)
+                                        .border_1()
+                                        .border_color(p.border)
+                                        .text_xs()
+                                        .text_color(p.text_dim)
+                                        .child(if app.is_system {
+                                            s.svc_system_badge
+                                        } else {
+                                            s.svc_user_badge
+                                        }),
+                                ),
+                        )
                         .child(
                             Switch::new(("startup-sw", idx))
                                 .checked(app.enabled)
@@ -656,9 +720,64 @@ fn render_startup(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoE
                                     view.toggle_startup_app(&app_toggle, *checked, window, cx);
                                 })),
                         ),
-                ),
+                )
+                .when(expanded, |el| {
+                    el.child(
+                        h_flex()
+                            .w_full()
+                            .flex_wrap()
+                            .px_3()
+                            .py_2()
+                            .gap_2()
+                            .items_center()
+                            .justify_between()
+                            .bg(p.surface_code)
+                            .child(
+                                v_flex()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .gap_0p5()
+                                    .when(!app.comment.is_empty(), |el2| {
+                                        el2.child(
+                                            div()
+                                                .text_xs()
+                                                .text_color(p.text_muted)
+                                                .child(app.comment.clone()),
+                                        )
+                                    })
+                                    .when(!app.exec.is_empty(), |el2| {
+                                        el2.child(
+                                            div()
+                                                .text_xs()
+                                                .text_color(p.text_dim)
+                                                .child(app.exec.clone()),
+                                        )
+                                    }),
+                            )
+                            .when(!app.is_system, |el2| {
+                                el2.child(
+                                    Button::new(("startup-del", idx))
+                                        .xsmall()
+                                        .danger()
+                                        .icon(IconName::Trash)
+                                        .label(s.svc_remove)
+                                        .on_click(cx.listener(move |view, _, window, cx| {
+                                            view.delete_startup_app(&app_del, window, cx);
+                                        })),
+                                )
+                            }),
+                    )
+                }),
         );
     }
 
-    page
+    page.child(list_card)
+}
+
+fn shorten_line(text: &str, max_chars: usize) -> String {
+    if text.chars().count() <= max_chars {
+        return text.to_string();
+    }
+    let truncated: String = text.chars().take(max_chars.saturating_sub(1)).collect();
+    format!("{truncated}…")
 }

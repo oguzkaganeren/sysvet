@@ -1,6 +1,10 @@
 use gpui_kit::{
     assets::IconName,
-    component::{Icon, h_flex, v_flex},
+    component::{
+        Icon, Sizable as _,
+        button::{Button, ButtonVariants as _},
+        h_flex, v_flex,
+    },
     prelude::FluentBuilder as _,
     *,
 };
@@ -10,7 +14,7 @@ use crate::i18n;
 use crate::model::{CheckResult, Severity};
 use crate::ui::cards::render_check_card;
 use crate::ui::theme::{palette, score_color, temp_color, usage_color};
-use crate::ui::{ActiveTab, MonitorSubTab, ServicesSubTab, StorageSubTab, SysvetView};
+use crate::ui::{ActiveTab, DiagnosticsSubTab, MonitorSubTab, ServicesSubTab, StorageSubTab, SysvetView};
 
 pub fn render_overview(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoElement {
     let p = palette(view.settings.theme);
@@ -365,14 +369,36 @@ pub fn render_overview(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl 
                 ),
         );
     } else {
+        let total_attention = attention.len();
+        let preview_cap = 5usize;
         let mut issues_col = v_flex().w_full().gap_2().child(
-            div()
-                .text_xs()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(p.text_dim)
-                .child(format!("{} ({})", s.section_attention, attention.len())),
+            h_flex()
+                .w_full()
+                .items_center()
+                .justify_between()
+                .child(
+                    div()
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(p.text_dim)
+                        .child(format!("{} ({total_attention})", s.section_attention)),
+                )
+                .when(total_attention > preview_cap, |el| {
+                    el.child(
+                        Button::new("ov-view-all-diag")
+                            .xsmall()
+                            .ghost()
+                            .label(format!("{} ({total_attention}) →", s.view_all_diag))
+                            .on_click(cx.listener(|view, _, _, cx| {
+                                view.active_tab = ActiveTab::Diagnostics;
+                                view.diagnostics_sub = DiagnosticsSubTab::Checks;
+                                view.filter = crate::ui::SeverityFilter::ProblemsOnly;
+                                cx.notify();
+                            })),
+                    )
+                }),
         );
-        for (idx, check) in attention.into_iter().enumerate() {
+        for (idx, check) in attention.into_iter().take(preview_cap).enumerate() {
             issues_col = issues_col.child(render_check_card(view, idx, check, cx));
         }
         content = content.child(issues_col);

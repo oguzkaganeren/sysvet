@@ -1,3 +1,4 @@
+mod accordion;
 mod boot_chart;
 mod cards;
 mod cleaner_view;
@@ -37,7 +38,7 @@ use crate::autostart;
 use crate::checks;
 use crate::cleaner::{self, CleanerSnapshot};
 use crate::i18n;
-use crate::model::{Category, DiagnosticReport, Severity};
+use crate::model::{DiagnosticReport, Severity};
 use crate::monitor::{self, MonitorSample, MonitorTracker};
 use crate::report_export;
 use crate::runner::{self, RunnerState, TaskHandle, TaskSpec, TaskStatus};
@@ -65,6 +66,7 @@ pub enum ActiveTab {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MonitorSubTab {
     Live,
+    Processes,
     Specs,
 }
 
@@ -206,13 +208,19 @@ pub struct SysvetView {
     pub storage_sub: StorageSubTab,
     pub services_sub: ServicesSubTab,
     pub diagnostics_sub: DiagnosticsSubTab,
-    pub selected_diag_category: Option<Category>,
     pub filter: SeverityFilter,
     pub search_input: Entity<InputState>,
     pub search_query: String,
     pub show_ignored: bool,
     pub expanded_cards: HashSet<String>,
+    pub expanded_sections: HashSet<&'static str>,
     pub expanded_sysinfo_sections: HashSet<&'static str>,
+    pub expanded_process_pid: Option<u32>,
+    pub expanded_service_unit: Option<String>,
+    pub expanded_startup_app: Option<String>,
+    pub show_all_orphans: bool,
+    pub show_all_disk_entries: bool,
+    pub show_all_services: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -289,13 +297,19 @@ impl SysvetView {
             storage_sub: StorageSubTab::Analyzer,
             services_sub: ServicesSubTab::Units,
             diagnostics_sub: DiagnosticsSubTab::Checks,
-            selected_diag_category: None,
             filter: SeverityFilter::All,
             search_input,
             search_query: String::new(),
             show_ignored: false,
             expanded_cards: HashSet::new(),
+            expanded_sections: HashSet::new(),
             expanded_sysinfo_sections: HashSet::new(),
+            expanded_process_pid: None,
+            expanded_service_unit: None,
+            expanded_startup_app: None,
+            show_all_orphans: false,
+            show_all_disk_entries: false,
+            show_all_services: false,
             _subscriptions: vec![sub_search, sub_snap],
         };
 
@@ -317,7 +331,10 @@ impl SysvetView {
                         !view.monitor_paused
                             && matches!(view.active_tab, ActiveTab::Overview | ActiveTab::Monitor)
                             && (view.active_tab != ActiveTab::Monitor
-                                || view.monitor_sub == MonitorSubTab::Live)
+                                || matches!(
+                                    view.monitor_sub,
+                                    MonitorSubTab::Live | MonitorSubTab::Processes
+                                ))
                     })
                     .unwrap_or(false);
                 if should_poll {
@@ -527,14 +544,39 @@ impl SysvetView {
         cx.notify();
     }
 
-    pub fn select_all_cleanups(&mut self, cx: &mut Context<Self>) {
-        if let Some(c) = &self.cleaner {
-            self.selected_cleanup_ids = c
-                .system_items
-                .iter()
-                .chain(c.dev_items.iter())
-                .map(|i| i.id.clone())
-                .collect();
+    pub fn select_group_cleanups(
+        &mut self,
+        ids: &[String],
+        select: bool,
+        cx: &mut Context<Self>,
+    ) {
+        for id in ids {
+            if select {
+                self.selected_cleanup_ids.insert(id.clone());
+            } else {
+                self.selected_cleanup_ids.remove(id);
+            }
+        }
+        cx.notify();
+    }
+
+    pub fn toggle_section(&mut self, key: &'static str, cx: &mut Context<Self>) {
+        if !self.expanded_sections.remove(key) {
+            self.expanded_sections.insert(key);
+        }
+        cx.notify();
+    }
+
+    pub fn toggle_all_sections(&mut self, keys: &[&'static str], cx: &mut Context<Self>) {
+        let all_open = keys.iter().all(|k| self.expanded_sections.contains(k));
+        if all_open {
+            for k in keys {
+                self.expanded_sections.remove(k);
+            }
+        } else {
+            for k in keys {
+                self.expanded_sections.insert(k);
+            }
         }
         cx.notify();
     }
@@ -846,7 +888,7 @@ impl SysvetView {
                 }
                 view.active_tab = ActiveTab::Diagnostics;
                 view.diagnostics_sub = DiagnosticsSubTab::Checks;
-                view.selected_diag_category = Some(Category::Packages);
+                view.expanded_sections.insert("diag_packages");
                 view.news_loading = false;
                 cx.notify();
             });
@@ -992,27 +1034,6 @@ impl SysvetView {
             }
         }
         (fail, warn, pass)
-    }
-
-    pub fn category_stats(&self, category: Category) -> (usize, usize, usize) {
-        let Some(report) = &self.report else {
-            return (0, 0, 0);
-        };
-        let mut fails = 0;
-        let mut warns = 0;
-        let mut total = 0;
-        for c in &report.checks {
-            if c.category != category || self.settings.is_ignored(&c.id) {
-                continue;
-            }
-            total += 1;
-            match c.severity {
-                Severity::Fail => fails += 1,
-                Severity::Warn => warns += 1,
-                _ => {}
-            }
-        }
-        (fails, warns, total)
     }
 
     fn render_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {

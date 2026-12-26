@@ -12,13 +12,15 @@ use gpui_kit::{
 };
 
 use crate::i18n;
-use crate::monitor::SensorKind;
+use crate::monitor::{MonitorSample, SensorKind};
+use crate::ui::accordion::render_accordion;
 use crate::ui::theme::{palette, temp_color, usage_color};
 use crate::ui::{MonitorSubTab, ProcessSort, SysvetView, sysinfo_view};
 
 pub fn render_monitor(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoElement {
     let p = palette(view.settings.theme);
     let s = i18n::tr(view.settings.language);
+    let is_live_or_procs = matches!(view.monitor_sub, MonitorSubTab::Live | MonitorSubTab::Processes);
 
     let sub_bar = h_flex()
         .w_full()
@@ -47,6 +49,18 @@ pub fn render_monitor(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl I
                     }))
                 })
                 .child({
+                    let btn = Button::new("mon-tab-procs").xsmall().label(s.mon_sub_procs);
+                    let btn = if view.monitor_sub == MonitorSubTab::Processes {
+                        btn.primary()
+                    } else {
+                        btn.ghost()
+                    };
+                    btn.on_click(cx.listener(|view, _, _, cx| {
+                        view.monitor_sub = MonitorSubTab::Processes;
+                        cx.notify();
+                    }))
+                })
+                .child({
                     let btn = Button::new("mon-tab-specs").xsmall().label(s.mon_sub_specs);
                     let btn = if view.monitor_sub == MonitorSubTab::Specs {
                         btn.primary()
@@ -59,7 +73,7 @@ pub fn render_monitor(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl I
                     }))
                 }),
         )
-        .when(view.monitor_sub == MonitorSubTab::Live, |el| {
+        .when(is_live_or_procs, |el| {
             el.child(
                 h_flex()
                     .items_center()
@@ -99,6 +113,7 @@ pub fn render_monitor(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl I
     let body = match view.monitor_sub {
         MonitorSubTab::Specs => sysinfo_view::render_sysinfo(view, cx).into_any_element(),
         MonitorSubTab::Live => render_live_panel(view, cx).into_any_element(),
+        MonitorSubTab::Processes => render_processes_tab(view, cx).into_any_element(),
     };
 
     v_flex().w_full().gap_3().child(sub_bar).child(body)
@@ -128,17 +143,17 @@ fn render_live_panel(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl In
     let swap_used_gib = sample.swap_used_kib as f64 / (1024.0 * 1024.0);
     let swap_total_gib = sample.swap_total_kib as f64 / (1024.0 * 1024.0);
 
-    // Top row: CPU + Memory cards with 30-bar sparklines
+    // Compact top 2-column vitals strip (fits comfortably on 1 screen)
     let top_row = h_flex()
         .w_full()
         .flex_wrap()
         .gap_2p5()
         .child(
             v_flex()
-                .w(px(300.))
+                .w(px(280.))
                 .flex_grow(1.0)
                 .p_3p5()
-                .gap_2p5()
+                .gap_2()
                 .rounded_lg()
                 .bg(p.surface)
                 .border_1()
@@ -181,53 +196,14 @@ fn render_live_panel(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl In
                         .text_color(cpu_color)
                         .child(format!("{:.1}%", sample.cpu_total_pct)),
                 )
-                .child(sparkline_bars(&sample.cpu_history, cpu_color, p))
-                .when(!sample.per_core_pct.is_empty(), |el| {
-                    el.child(
-                        h_flex()
-                            .w_full()
-                            .flex_wrap()
-                            .gap_1()
-                            .children(sample.per_core_pct.iter().take(32).enumerate().map(
-                                |(idx, pct)| {
-                                    let c = usage_color(*pct, p);
-                                    h_flex()
-                                        .w(px(58.))
-                                        .items_center()
-                                        .gap_1()
-                                        .child(
-                                            div()
-                                                .w(px(18.))
-                                                .text_xs()
-                                                .text_color(p.text_dim)
-                                                .child(format!("C{idx}")),
-                                        )
-                                        .child(
-                                            div()
-                                                .flex_1()
-                                                .h(px(4.))
-                                                .rounded_full()
-                                                .bg(p.border)
-                                                .overflow_hidden()
-                                                .child(
-                                                    div()
-                                                        .h_full()
-                                                        .w(relative((*pct / 100.0).clamp(0.03, 1.0)))
-                                                        .rounded_full()
-                                                        .bg(c),
-                                                ),
-                                        )
-                                },
-                            )),
-                    )
-                }),
+                .child(sparkline_bars(&sample.cpu_history, cpu_color, p)),
         )
         .child(
             v_flex()
-                .w(px(300.))
+                .w(px(280.))
                 .flex_grow(1.0)
                 .p_3p5()
-                .gap_2p5()
+                .gap_2()
                 .rounded_lg()
                 .bg(p.surface)
                 .border_1()
@@ -282,29 +258,23 @@ fn render_live_panel(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl In
                 .child(sparkline_bars(&sample.mem_history, mem_color, p))
                 .when(swap_total_gib > 0.0, |el| {
                     el.child(
-                        v_flex()
+                        h_flex()
                             .w_full()
-                            .gap_1()
+                            .items_center()
+                            .gap_2()
                             .child(
-                                h_flex()
-                                    .w_full()
-                                    .justify_between()
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .text_color(p.text_dim)
-                                            .child(s.mon_swap_lbl),
-                                    )
-                                    .child(
-                                        div().text_xs().text_color(p.text_muted).child(format!(
-                                            "{swap_used_gib:.1} / {swap_total_gib:.1} GiB ({swap_pct:.0}%)"
-                                        )),
-                                    ),
+                                div()
+                                    .text_xs()
+                                    .text_color(p.text_dim)
+                                    .child(format!(
+                                        "{} {swap_used_gib:.1}/{swap_total_gib:.1} GiB",
+                                        s.mon_swap_lbl
+                                    )),
                             )
                             .child(
                                 div()
-                                    .w_full()
-                                    .h(px(5.))
+                                    .flex_1()
+                                    .h(px(4.))
                                     .rounded_full()
                                     .bg(p.border)
                                     .overflow_hidden()
@@ -320,191 +290,319 @@ fn render_live_panel(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl In
                 }),
         );
 
-    let mut page = v_flex().w_full().gap_3().child(top_row);
+    let mut accordions = v_flex().w_full().gap_2();
 
-    // GPU telemetry cards
-    if !sample.gpus.is_empty() {
-        page = page.child(
-            v_flex()
+    // 1. Per-Core CPU Load (collapsed by default)
+    if !sample.per_core_pct.is_empty() {
+        let peak = sample
+            .per_core_pct
+            .iter()
+            .copied()
+            .fold(0.0f32, f32::max);
+        let avg = sample.per_core_pct.iter().copied().sum::<f32>()
+            / sample.per_core_pct.len().max(1) as f32;
+        let cores_summary = format!(
+            "{} threads · peak {peak:.0}% · avg {avg:.0}%",
+            sample.per_core_pct.len()
+        );
+        let cores_open = view.expanded_sections.contains("mon_cores");
+        let cores_body = cores_open.then(|| {
+            h_flex()
                 .w_full()
-                .p_3p5()
+                .flex_wrap()
                 .gap_2()
-                .rounded_lg()
-                .bg(p.surface)
+                .children(sample.per_core_pct.iter().take(64).enumerate().map(|(idx, pct)| {
+                    let c = usage_color(*pct, p);
+                    h_flex()
+                        .w(px(100.))
+                        .flex_grow(1.0)
+                        .items_center()
+                        .gap_1p5()
+                        .child(
+                            div()
+                                .w(px(24.))
+                                .text_xs()
+                                .text_color(p.text_dim)
+                                .child(format!("C{idx}")),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .h(px(5.))
+                                .rounded_full()
+                                .bg(p.border)
+                                .overflow_hidden()
+                                .child(
+                                    div()
+                                        .h_full()
+                                        .w(relative((*pct / 100.0).clamp(0.03, 1.0)))
+                                        .rounded_full()
+                                        .bg(c),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .w(px(28.))
+                                .text_right()
+                                .text_xs()
+                                .text_color(p.text_muted)
+                                .child(format!("{pct:.0}%")),
+                        )
+                }))
+                .into_any_element()
+        });
+        accordions = accordions.child(render_accordion(
+            "mon-acc-cores",
+            IconName::Cpu,
+            s.mon_sec_cores,
+            cores_summary,
+            Some((format!("{:.0}%", sample.cpu_total_pct), cpu_color)),
+            cores_open,
+            p,
+            cx.listener(|view, _, _, cx| view.toggle_section("mon_cores", cx)),
+            cores_body,
+        ));
+    }
+
+    // 2. GPU Telemetry (collapsed by default)
+    if !sample.gpus.is_empty() {
+        let gpu_summary = sample
+            .gpus
+            .iter()
+            .take(2)
+            .map(|g| {
+                let mut parts = vec![g.name.clone()];
+                if let Some(u) = g.util_pct {
+                    parts.push(format!("{u}%"));
+                }
+                if let Some(t) = g.temp_c {
+                    parts.push(format!("{t:.0}°C"));
+                }
+                parts.join(" ")
+            })
+            .collect::<Vec<_>>()
+            .join(" · ");
+        let gpu_badge = sample
+            .gpus
+            .iter()
+            .filter_map(|g| g.temp_c)
+            .reduce(f32::max)
+            .map(|t| (format!("{t:.0}°C"), temp_color(t, p)));
+        let gpu_open = view.expanded_sections.contains("mon_gpu");
+        let gpu_body = gpu_open.then(|| render_gpu_body(sample, p));
+        accordions = accordions.child(render_accordion(
+            "mon-acc-gpu",
+            IconName::Gpu,
+            s.mon_sec_gpu,
+            gpu_summary,
+            gpu_badge,
+            gpu_open,
+            p,
+            cx.listener(|view, _, _, cx| view.toggle_section("mon_gpu", cx)),
+            gpu_body,
+        ));
+    }
+
+    // 3. Temperatures & Fans (collapsed by default)
+    let temp_cnt = sample
+        .sensors
+        .iter()
+        .filter(|r| r.kind == SensorKind::Temp)
+        .count();
+    let fan_cnt = sample
+        .sensors
+        .iter()
+        .filter(|r| r.kind == SensorKind::Fan)
+        .count();
+    let max_temp = sample
+        .sensors
+        .iter()
+        .filter(|r| r.kind == SensorKind::Temp)
+        .map(|r| r.value)
+        .reduce(f32::max);
+    let sensor_summary = if sample.sensors.is_empty() {
+        s.mon_no_sensors.to_string()
+    } else {
+        format!("{temp_cnt} thermal · {fan_cnt} fan")
+    };
+    let sensor_badge = max_temp.map(|t| (format!("{t:.0}°C"), temp_color(t, p)));
+    let sensors_open = view.expanded_sections.contains("mon_sensors");
+    let sensors_body = sensors_open.then(|| render_sensors_body(sample, s.mon_no_sensors, p));
+    accordions = accordions.child(render_accordion(
+        "mon-acc-sensors",
+        IconName::Thermometer,
+        s.mon_sec_sensors,
+        sensor_summary,
+        sensor_badge,
+        sensors_open,
+        p,
+        cx.listener(|view, _, _, cx| view.toggle_section("mon_sensors", cx)),
+        sensors_body,
+    ));
+
+    v_flex().w_full().gap_3().child(top_row).child(accordions)
+}
+
+fn render_gpu_body(sample: &MonitorSample, p: crate::ui::theme::Palette) -> AnyElement {
+    h_flex()
+        .w_full()
+        .flex_wrap()
+        .gap_2()
+        .children(sample.gpus.iter().map(|gpu| {
+            v_flex()
+                .w(px(220.))
+                .flex_grow(1.0)
+                .p_2p5()
+                .gap_1()
+                .rounded_md()
+                .bg(p.surface_code)
                 .border_1()
                 .border_color(p.border)
                 .child(
-                    div()
-                        .text_xs()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(p.text_dim)
-                        .child(s.mon_gpus_title),
+                    h_flex()
+                        .w_full()
+                        .items_center()
+                        .justify_between()
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(p.text)
+                                .child(gpu.name.clone()),
+                        )
+                        .when_some(gpu.temp_c, |el, t| {
+                            el.child(
+                                div()
+                                    .text_xs()
+                                    .font_weight(FontWeight::BOLD)
+                                    .text_color(temp_color(t, p))
+                                    .child(format!("{t:.0}°C")),
+                            )
+                        }),
                 )
                 .child(
                     h_flex()
-                        .w_full()
                         .flex_wrap()
                         .gap_2()
-                        .children(sample.gpus.iter().map(|gpu| {
-                            v_flex()
-                                .w(px(220.))
-                                .flex_grow(1.0)
-                                .p_2p5()
-                                .gap_1()
-                                .rounded_md()
-                                .bg(p.surface_code)
-                                .border_1()
-                                .border_color(p.border)
-                                .child(
-                                    h_flex()
-                                        .w_full()
-                                        .items_center()
-                                        .justify_between()
-                                        .child(
-                                            div()
-                                                .text_xs()
-                                                .font_weight(FontWeight::SEMIBOLD)
-                                                .text_color(p.text)
-                                                .child(gpu.name.clone()),
-                                        )
-                                        .when_some(gpu.temp_c, |el, t| {
-                                            el.child(
-                                                div()
-                                                    .text_xs()
-                                                    .font_weight(FontWeight::BOLD)
-                                                    .text_color(temp_color(t, p))
-                                                    .child(format!("{t:.0}°C")),
-                                            )
-                                        }),
+                        .when_some(gpu.util_pct, |el, u| {
+                            el.child(
+                                div()
+                                    .text_xs()
+                                    .text_color(p.accent)
+                                    .child(format!("Load: {u}%")),
+                            )
+                        })
+                        .when_some(
+                            gpu.vram_used_mib.zip(gpu.vram_total_mib),
+                            |el, (used, total)| {
+                                el.child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(p.text_muted)
+                                        .child(format!("VRAM: {used} / {total} MiB")),
                                 )
-                                .child(
-                                    h_flex()
-                                        .flex_wrap()
-                                        .gap_2()
-                                        .when_some(gpu.util_pct, |el, u| {
-                                            el.child(
-                                                div()
-                                                    .text_xs()
-                                                    .text_color(p.accent)
-                                                    .child(format!("Load: {u}%")),
-                                            )
-                                        })
-                                        .when_some(
-                                            gpu.vram_used_mib.zip(gpu.vram_total_mib),
-                                            |el, (used, total)| {
-                                                el.child(
-                                                    div()
-                                                        .text_xs()
-                                                        .text_color(p.text_muted)
-                                                        .child(format!(
-                                                            "VRAM: {used} / {total} MiB"
-                                                        )),
-                                                )
-                                            },
-                                        )
-                                        .when_some(gpu.fan_rpm, |el, rpm| {
-                                            el.child(
-                                                div()
-                                                    .text_xs()
-                                                    .text_color(p.text_muted)
-                                                    .child(format!("Fan: {rpm} RPM")),
-                                            )
-                                        }),
-                                )
-                        })),
-                ),
-        );
+                            },
+                        )
+                        .when_some(gpu.fan_rpm, |el, rpm| {
+                            el.child(
+                                div()
+                                    .text_xs()
+                                    .text_color(p.text_muted)
+                                    .child(format!("Fan: {rpm} RPM")),
+                            )
+                        }),
+                )
+        }))
+        .into_any_element()
+}
+
+fn render_sensors_body(
+    sample: &MonitorSample,
+    empty_label: &'static str,
+    p: crate::ui::theme::Palette,
+) -> AnyElement {
+    if sample.sensors.is_empty() {
+        return div()
+            .text_xs()
+            .text_color(p.text_muted)
+            .child(empty_label)
+            .into_any_element();
     }
+    h_flex()
+        .w_full()
+        .flex_wrap()
+        .gap_2()
+        .children(sample.sensors.iter().map(|reading| {
+            let (icon, color, val_str) = match reading.kind {
+                SensorKind::Temp => (
+                    IconName::Thermometer,
+                    temp_color(reading.value, p),
+                    format!("{:.1} {}", reading.value, reading.unit),
+                ),
+                SensorKind::Fan => (
+                    IconName::Fan,
+                    p.info,
+                    format!("{:.0} {}", reading.value, reading.unit),
+                ),
+            };
+            h_flex()
+                .w(px(172.))
+                .flex_grow(1.0)
+                .px_2p5()
+                .py_2()
+                .rounded_md()
+                .bg(p.surface_code)
+                .border_1()
+                .border_color(p.border)
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(
+                    v_flex()
+                        .min_w_0()
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(p.text)
+                                .child(reading.label.clone()),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(p.text_dim)
+                                .child(reading.chip.clone()),
+                        ),
+                )
+                .child(
+                    h_flex()
+                        .items_center()
+                        .gap_1()
+                        .child(Icon::new(icon).size(px(12.)).text_color(color))
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(color)
+                                .child(val_str),
+                        ),
+                )
+        }))
+        .into_any_element()
+}
 
-    // Sensors grid
-    page = page.child(
-        v_flex()
+fn render_processes_tab(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoElement {
+    let p = palette(view.settings.theme);
+    let s = i18n::tr(view.settings.language);
+
+    let Some(sample) = &view.monitor_sample else {
+        return v_flex()
             .w_full()
-            .p_3p5()
-            .gap_2()
-            .rounded_lg()
-            .bg(p.surface)
-            .border_1()
-            .border_color(p.border)
-            .child(
-                div()
-                    .text_xs()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(p.text_dim)
-                    .child(s.mon_sensors_title),
-            )
-            .child(if sample.sensors.is_empty() {
-                div()
-                    .text_xs()
-                    .text_color(p.text_muted)
-                    .child(s.mon_no_sensors)
-                    .into_any_element()
-            } else {
-                h_flex()
-                    .w_full()
-                    .flex_wrap()
-                    .gap_2()
-                    .children(sample.sensors.iter().map(|reading| {
-                        let (icon, color, val_str) = match reading.kind {
-                            SensorKind::Temp => (
-                                IconName::Thermometer,
-                                temp_color(reading.value, p),
-                                format!("{:.1} {}", reading.value, reading.unit),
-                            ),
-                            SensorKind::Fan => (
-                                IconName::Fan,
-                                p.info,
-                                format!("{:.0} {}", reading.value, reading.unit),
-                            ),
-                        };
-                        h_flex()
-                            .w(px(172.))
-                            .flex_grow(1.0)
-                            .px_2p5()
-                            .py_2()
-                            .rounded_md()
-                            .bg(p.surface_code)
-                            .border_1()
-                            .border_color(p.border)
-                            .items_center()
-                            .justify_between()
-                            .gap_2()
-                            .child(
-                                v_flex()
-                                    .min_w_0()
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .text_color(p.text)
-                                            .child(reading.label.clone()),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .text_color(p.text_dim)
-                                            .child(reading.chip.clone()),
-                                    ),
-                            )
-                            .child(
-                                h_flex()
-                                    .items_center()
-                                    .gap_1()
-                                    .child(Icon::new(icon).size(px(12.)).text_color(color))
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .font_weight(FontWeight::BOLD)
-                                            .text_color(color)
-                                            .child(val_str),
-                                    ),
-                            )
-                    }))
-                    .into_any_element()
-            }),
-    );
+            .py_12()
+            .items_center()
+            .child(div().text_sm().text_color(p.text_muted).child(s.scanning));
+    };
 
-    // Top processes card
     let proc_query = view.search_query.trim().to_lowercase();
     let mut procs: Vec<_> = sample
         .processes
@@ -530,169 +628,220 @@ fn render_live_panel(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl In
                 .unwrap_or(std::cmp::Ordering::Equal)
         }),
     }
-    procs.truncate(25);
+    procs.truncate(30);
 
-    let proc_card = v_flex()
+    let toolbar = h_flex()
         .w_full()
-        .p_3p5()
+        .flex_wrap()
+        .items_center()
+        .justify_between()
         .gap_2()
+        .child(
+            div()
+                .text_xs()
+                .text_color(p.text_dim)
+                .child(s.mon_proc_click_hint),
+        )
+        .child(
+            h_flex()
+                .flex_wrap()
+                .items_center()
+                .gap_1p5()
+                .child(div().w(px(170.)).child(Input::new(&view.search_input).small()))
+                .child(
+                    h_flex()
+                        .p_0p5()
+                        .rounded_md()
+                        .bg(p.surface)
+                        .border_1()
+                        .border_color(p.border)
+                        .gap_0p5()
+                        .child({
+                            let b = Button::new("proc-sort-cpu").xsmall().label(s.mon_sort_cpu);
+                            let b = if view.process_sort == ProcessSort::Cpu {
+                                b.primary()
+                            } else {
+                                b.ghost()
+                            };
+                            b.on_click(cx.listener(|view, _, _, cx| {
+                                view.process_sort = ProcessSort::Cpu;
+                                cx.notify();
+                            }))
+                        })
+                        .child({
+                            let b = Button::new("proc-sort-mem").xsmall().label(s.mon_sort_mem);
+                            let b = if view.process_sort == ProcessSort::Memory {
+                                b.primary()
+                            } else {
+                                b.ghost()
+                            };
+                            b.on_click(cx.listener(|view, _, _, cx| {
+                                view.process_sort = ProcessSort::Memory;
+                                cx.notify();
+                            }))
+                        }),
+                ),
+        );
+
+    let self_pid = std::process::id();
+    let table = v_flex()
+        .w_full()
         .rounded_lg()
         .bg(p.surface)
         .border_1()
         .border_color(p.border)
+        .overflow_hidden()
         .child(
             h_flex()
                 .w_full()
-                .flex_wrap()
-                .items_center()
-                .justify_between()
-                .gap_2()
-                .child(
-                    div()
-                        .text_xs()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(p.text_dim)
-                        .child(s.mon_procs_title),
-                )
-                .child(
-                    h_flex()
-                        .flex_wrap()
-                        .items_center()
-                        .gap_1p5()
-                        .child(div().w(px(160.)).child(Input::new(&view.search_input).small()))
-                        .child(
-                            h_flex()
-                                .p_0p5()
-                                .rounded_md()
-                                .bg(p.surface_code)
-                                .border_1()
-                                .border_color(p.border)
-                                .gap_0p5()
-                                .child({
-                                    let b = Button::new("proc-sort-cpu").xsmall().label(s.mon_sort_cpu);
-                                    let b = if view.process_sort == ProcessSort::Cpu {
-                                        b.primary()
-                                    } else {
-                                        b.ghost()
-                                    };
-                                    b.on_click(cx.listener(|view, _, _, cx| {
-                                        view.process_sort = ProcessSort::Cpu;
-                                        cx.notify();
-                                    }))
-                                })
-                                .child({
-                                    let b = Button::new("proc-sort-mem").xsmall().label(s.mon_sort_mem);
-                                    let b = if view.process_sort == ProcessSort::Memory {
-                                        b.primary()
-                                    } else {
-                                        b.ghost()
-                                    };
-                                    b.on_click(cx.listener(|view, _, _, cx| {
-                                        view.process_sort = ProcessSort::Memory;
-                                        cx.notify();
-                                    }))
-                                }),
-                        ),
-                ),
-        )
-        .child(
-            h_flex()
-                .w_full()
-                .px_2()
-                .py_1()
+                .px_3()
+                .py_2()
                 .border_b_1()
                 .border_color(p.border)
                 .text_xs()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(p.text_dim)
-                .child(div().w(px(58.)).child(s.mon_proc_pid))
+                .child(div().w(px(60.)).child(s.mon_proc_pid))
                 .child(div().flex_1().min_w_0().child(s.mon_proc_name))
-                .child(div().w(px(64.)).child(s.mon_proc_cpu))
-                .child(div().w(px(76.)).child(s.mon_proc_mem))
-                .child(div().w(px(110.)).child("")),
+                .child(div().w(px(64.)).text_right().child(s.mon_proc_cpu))
+                .child(div().w(px(80.)).text_right().child(s.mon_proc_mem))
+                .child(div().w(px(22.))),
         )
         .children(procs.into_iter().map(|pr| {
             let pid = pr.pid;
-            let name = pr.name.clone();
-            let self_pid = std::process::id();
-            h_flex()
+            let expanded = view.expanded_process_pid == Some(pid);
+            v_flex()
                 .w_full()
-                .px_2()
-                .py_1p5()
-                .rounded_sm()
-                .items_center()
-                .gap_2()
                 .border_b_1()
                 .border_color(p.border.opacity(0.45))
-                .child(div().w(px(58.)).text_xs().text_color(p.text_dim).child(format!("{pid}")))
                 .child(
-                    v_flex()
-                        .flex_1()
-                        .min_w_0()
+                    h_flex()
+                        .id(SharedString::from(format!("proc-row-{pid}")))
+                        .w_full()
+                        .px_3()
+                        .py_2()
+                        .cursor_pointer()
+                        .items_center()
+                        .gap_2()
+                        .bg(if expanded {
+                            p.surface_code
+                        } else {
+                            gpui_kit::transparent_black()
+                        })
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            if view.expanded_process_pid == Some(pid) {
+                                view.expanded_process_pid = None;
+                            } else {
+                                view.expanded_process_pid = Some(pid);
+                            }
+                            cx.notify();
+                        }))
                         .child(
                             div()
+                                .w(px(60.))
+                                .text_xs()
+                                .text_color(p.text_dim)
+                                .child(format!("{pid}")),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
                                 .text_xs()
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(p.text)
-                                .child(name),
+                                .child(pr.name.clone()),
                         )
-                        .when(!pr.cmdline.is_empty(), |el| {
-                            el.child(
-                                div()
-                                    .text_xs()
-                                    .text_color(p.text_dim)
-                                    .child(pr.cmdline.clone()),
-                            )
-                        }),
+                        .child(
+                            div()
+                                .w(px(64.))
+                                .text_right()
+                                .text_xs()
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(if pr.cpu_pct >= 25.0 {
+                                    p.warn
+                                } else {
+                                    p.text_muted
+                                })
+                                .child(format!("{:.1}%", pr.cpu_pct)),
+                        )
+                        .child(
+                            div()
+                                .w(px(80.))
+                                .text_right()
+                                .text_xs()
+                                .text_color(p.text_muted)
+                                .child(format!("{:.0} MiB", pr.mem_mib)),
+                        )
+                        .child(
+                            div().w(px(22.)).flex().justify_end().child(
+                                Icon::new(if expanded {
+                                    IconName::ChevronUp
+                                } else {
+                                    IconName::ChevronDown
+                                })
+                                .size(px(12.))
+                                .text_color(p.text_dim),
+                            ),
+                        ),
                 )
-                .child(
-                    div()
-                        .w(px(64.))
-                        .text_xs()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(if pr.cpu_pct >= 25.0 {
-                            p.warn
-                        } else {
-                            p.text_muted
-                        })
-                        .child(format!("{:.1}%", pr.cpu_pct)),
-                )
-                .child(
-                    div()
-                        .w(px(76.))
-                        .text_xs()
-                        .text_color(p.text_muted)
-                        .child(format!("{:.0} MiB", pr.mem_mib)),
-                )
-                .child(
-                    h_flex()
-                        .w(px(110.))
-                        .justify_end()
-                        .gap_1()
-                        .when(pid > 1 && pid != self_pid, |el| {
-                            el.child(
-                                Button::new(SharedString::from(format!("proc-term-{pid}")))
-                                    .xsmall()
-                                    .ghost()
-                                    .label(s.mon_proc_terminate)
-                                    .on_click(cx.listener(move |view, _, window, cx| {
-                                        view.send_process_signal(pid, false, window, cx);
-                                    })),
-                            )
+                .when(expanded, |el| {
+                    el.child(
+                        h_flex()
+                            .w_full()
+                            .flex_wrap()
+                            .px_3()
+                            .py_2()
+                            .gap_2()
+                            .items_center()
+                            .justify_between()
+                            .bg(p.surface_code)
                             .child(
-                                Button::new(SharedString::from(format!("proc-kill-{pid}")))
-                                    .xsmall()
-                                    .danger()
-                                    .label(s.mon_proc_kill)
-                                    .on_click(cx.listener(move |view, _, window, cx| {
-                                        view.send_process_signal(pid, true, window, cx);
-                                    })),
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_xs()
+                                    .text_color(p.text_muted)
+                                    .child(if pr.cmdline.is_empty() {
+                                        pr.name.clone()
+                                    } else {
+                                        pr.cmdline.clone()
+                                    }),
                             )
-                        }),
-                )
+                            .when(pid > 1 && pid != self_pid, |el2| {
+                                el2.child(
+                                    h_flex()
+                                        .items_center()
+                                        .gap_1p5()
+                                        .child(
+                                            Button::new(SharedString::from(format!(
+                                                "proc-term-{pid}"
+                                            )))
+                                            .xsmall()
+                                            .ghost()
+                                            .label(s.mon_proc_terminate)
+                                            .on_click(cx.listener(move |view, _, window, cx| {
+                                                view.send_process_signal(pid, false, window, cx);
+                                            })),
+                                        )
+                                        .child(
+                                            Button::new(SharedString::from(format!(
+                                                "proc-kill-{pid}"
+                                            )))
+                                            .xsmall()
+                                            .danger()
+                                            .label(s.mon_proc_kill)
+                                            .on_click(cx.listener(move |view, _, window, cx| {
+                                                view.send_process_signal(pid, true, window, cx);
+                                            })),
+                                        ),
+                                )
+                            }),
+                    )
+                })
         }));
 
-    page.child(proc_card)
+    v_flex().w_full().gap_2p5().child(toolbar).child(table)
 }
 
 fn sparkline_bars(

@@ -13,9 +13,22 @@ use gpui_kit::{
 
 use crate::i18n;
 use crate::model::{Category, CheckResult, Severity};
+use crate::ui::accordion::render_accordion;
 use crate::ui::cards::render_check_card;
-use crate::ui::theme::palette;
+use crate::ui::theme::{category_icon, palette};
 use crate::ui::{DiagnosticsSubTab, SeverityFilter, SysvetView, boot_chart, history_view, logs_view};
+
+fn cat_section_key(cat: Category) -> &'static str {
+    match cat {
+        Category::BootAndKernel => "diag_boot",
+        Category::DriversAndHardware => "diag_drivers",
+        Category::Performance => "diag_perf",
+        Category::Storage => "diag_storage",
+        Category::Security => "diag_security",
+        Category::SystemHygiene => "diag_hygiene",
+        Category::Packages => "diag_packages",
+    }
+}
 
 pub fn render_diagnostics(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoElement {
     let p = palette(view.settings.theme);
@@ -144,36 +157,18 @@ fn render_checks_tab(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl In
         categories.push(Category::Packages);
     }
 
-    let category_pills = h_flex()
-        .w_full()
-        .flex_wrap()
-        .gap_1p5()
-        .child({
-            let active = view.selected_diag_category.is_none();
-            let b = Button::new("diag-cat-all").xsmall().label(s.diag_cat_all);
-            let b = if active { b.primary() } else { b.ghost() };
-            b.on_click(cx.listener(|view, _, _, cx| {
-                view.selected_diag_category = None;
-                cx.notify();
-            }))
-        })
-        .children(categories.into_iter().enumerate().map(|(idx, cat)| {
-            let (fails, warns, _) = view.category_stats(cat);
-            let active = view.selected_diag_category == Some(cat);
-            let label = if fails > 0 {
-                format!("{} ({fails})", i18n::category_label(lang, cat))
-            } else if warns > 0 {
-                format!("{} ({warns})", i18n::category_label(lang, cat))
-            } else {
-                i18n::category_label(lang, cat).to_string()
-            };
-            let b = Button::new(("diag-cat", idx)).xsmall().label(label);
-            let b = if active { b.primary() } else { b.ghost() };
-            b.on_click(cx.listener(move |view, _, _, cx| {
-                view.selected_diag_category = Some(cat);
-                cx.notify();
-            }))
-        }));
+    let mut all_keys: Vec<&'static str> = categories.iter().map(|c| cat_section_key(*c)).collect();
+    let has_boot_chart = view
+        .report
+        .as_ref()
+        .is_some_and(|r| !r.slowest_boot_units.is_empty());
+    if has_boot_chart {
+        all_keys.push("diag_boot_chart");
+    }
+    let all_expanded = all_keys
+        .iter()
+        .all(|k| view.expanded_sections.contains(k));
+    let keys_toggle = all_keys.clone();
 
     let toolbar = h_flex()
         .w_full()
@@ -221,34 +216,49 @@ fn render_checks_tab(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl In
                             }))
                         }),
                 )
-                .child(div().w(px(210.)).child(Input::new(&view.search_input).small())),
+                .child(div().w(px(200.)).child(Input::new(&view.search_input).small())),
         )
         .child(
-            Button::new("toggle-ignored-vis")
-                .xsmall()
-                .ghost()
-                .label(if view.show_ignored {
-                    s.hide_ignored
-                } else {
-                    s.show_ignored
-                })
-                .on_click(cx.listener(|view, _, _, cx| {
-                    view.show_ignored = !view.show_ignored;
-                    cx.notify();
-                })),
+            h_flex()
+                .items_center()
+                .gap_1()
+                .child(
+                    Button::new("toggle-ignored-vis")
+                        .xsmall()
+                        .ghost()
+                        .label(if view.show_ignored {
+                            s.hide_ignored
+                        } else {
+                            s.show_ignored
+                        })
+                        .on_click(cx.listener(|view, _, _, cx| {
+                            view.show_ignored = !view.show_ignored;
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    Button::new("diag-toggle-all")
+                        .xsmall()
+                        .ghost()
+                        .icon(IconName::ChevronsUpDown)
+                        .label(if all_expanded {
+                            s.sys_collapse_all
+                        } else {
+                            s.sys_expand_all
+                        })
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            view.toggle_all_sections(&keys_toggle, cx);
+                        })),
+                ),
         );
 
     let query = view.search_query.trim().to_lowercase();
-    let checks: Vec<&CheckResult> = view
+    let matching_checks: Vec<&CheckResult> = view
         .report
         .as_ref()
         .map(|r| {
             r.checks
                 .iter()
-                .filter(|c| match view.selected_diag_category {
-                    Some(cat) => c.category == cat,
-                    None => true,
-                })
                 .filter(|c| match view.filter {
                     SeverityFilter::All => true,
                     SeverityFilter::ProblemsOnly => c.severity >= Severity::Warn,
@@ -269,34 +279,132 @@ fn render_checks_tab(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl In
         })
         .unwrap_or_default();
 
-    let mut list = v_flex().w_full().gap_2p5().child(category_pills).child(toolbar);
-
-    if (view.selected_diag_category.is_none()
-        || view.selected_diag_category == Some(Category::BootAndKernel))
-        && let Some(chart) = boot_chart::render_boot_chart(view)
-    {
-        list = list.child(chart);
-    }
-
-    if checks.is_empty() {
-        list = list.child(
-            div()
-                .w_full()
-                .py_10()
-                .rounded_xl()
-                .bg(p.surface)
-                .border_1()
-                .border_color(p.border)
-                .text_center()
-                .text_sm()
-                .text_color(p.text_muted)
-                .child(s.empty_checks),
-        );
-    } else {
-        for (idx, check) in checks.into_iter().enumerate() {
-            list = list.child(render_check_card(view, idx, check, cx));
+    // When searching, show flat results immediately for speed.
+    if !query.is_empty() {
+        let mut list = v_flex().w_full().gap_2().child(toolbar);
+        if matching_checks.is_empty() {
+            list = list.child(
+                div()
+                    .w_full()
+                    .py_10()
+                    .rounded_xl()
+                    .bg(p.surface)
+                    .border_1()
+                    .border_color(p.border)
+                    .text_center()
+                    .text_sm()
+                    .text_color(p.text_muted)
+                    .child(s.empty_checks),
+            );
+        } else {
+            for (idx, check) in matching_checks.into_iter().enumerate() {
+                list = list.child(render_check_card(view, idx, check, cx));
+            }
         }
+        return list;
     }
 
-    list
+    let mut accordions = v_flex().w_full().gap_2().child(
+        div()
+            .text_xs()
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(p.text_dim)
+            .child(s.diag_hint),
+    );
+
+    let mut card_idx = 0usize;
+    for cat in categories {
+        let cat_checks: Vec<&CheckResult> = matching_checks
+            .iter()
+            .copied()
+            .filter(|c| c.category == cat)
+            .collect();
+        if cat_checks.is_empty() && view.filter == SeverityFilter::ProblemsOnly {
+            continue;
+        }
+        let key = cat_section_key(cat);
+        let fails = cat_checks
+            .iter()
+            .filter(|c| c.severity == Severity::Fail)
+            .count();
+        let warns = cat_checks
+            .iter()
+            .filter(|c| c.severity == Severity::Warn)
+            .count();
+        let healthy = cat_checks.len().saturating_sub(fails + warns);
+
+        let summary = if fails > 0 || warns > 0 {
+            let mut parts = Vec::new();
+            if fails > 0 {
+                parts.push(format!("{fails} {}", s.fail_short));
+            }
+            if warns > 0 {
+                parts.push(format!("{warns} {}", s.warn_short));
+            }
+            if healthy > 0 {
+                parts.push(format!("{healthy} {}", s.diag_cat_healthy));
+            }
+            parts.join(" · ")
+        } else {
+            format!("{} check(s) passed", cat_checks.len())
+        };
+
+        let badge = if fails > 0 {
+            Some((format!("{fails} {}", s.fail_short), p.fail))
+        } else if warns > 0 {
+            Some((format!("{warns} {}", s.warn_short), p.warn))
+        } else {
+            Some((s.diag_cat_healthy.to_string(), p.pass))
+        };
+
+        let expanded = view.expanded_sections.contains(key);
+        let body = expanded.then(|| {
+            let mut col = v_flex().w_full().gap_2();
+            for check in cat_checks {
+                col = col.child(render_check_card(view, card_idx, check, cx));
+                card_idx += 1;
+            }
+            col.into_any_element()
+        });
+
+        accordions = accordions.child(render_accordion(
+            SharedString::from(format!("diag-acc-{key}")),
+            category_icon(cat),
+            i18n::category_label(lang, cat),
+            summary,
+            badge,
+            expanded,
+            p,
+            cx.listener(move |view, _, _, cx| view.toggle_section(key, cx)),
+            body,
+        ));
+    }
+
+    if let Some(report) = &view.report
+        && let Some(first) = report.slowest_boot_units.first()
+    {
+        let boot_open = view.expanded_sections.contains("diag_boot_chart");
+        let summary = format!(
+            "{}: {} ({:.2}s)",
+            s.diag_slow_boot_summary,
+            first.unit,
+            first.duration_ms as f64 / 1000.0
+        );
+        let boot_body = boot_open
+            .then(|| boot_chart::render_boot_chart(view).map(IntoElement::into_any_element))
+            .flatten();
+        accordions = accordions.child(render_accordion(
+            "diag-acc-boot-chart",
+            IconName::Activity,
+            s.boot_chart_title,
+            summary,
+            None,
+            boot_open,
+            p,
+            cx.listener(|view, _, _, cx| view.toggle_section("diag_boot_chart", cx)),
+            boot_body,
+        ));
+    }
+
+    v_flex().w_full().gap_3().child(toolbar).child(accordions)
 }
