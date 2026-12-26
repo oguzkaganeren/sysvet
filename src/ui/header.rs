@@ -3,13 +3,13 @@ use gpui_kit::{
     component::{
         Disableable as _, Sizable as _,
         button::{Button, ButtonVariants as _},
-        h_flex,
+        h_flex, v_flex,
     },
     *,
 };
 
 use crate::i18n;
-use crate::ui::theme::palette;
+use crate::ui::theme::{format_uptime, palette};
 use crate::ui::{ActiveTab, SysvetView};
 
 pub fn render_header(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoElement {
@@ -19,7 +19,6 @@ pub fn render_header(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl In
 
     let page_title = match view.active_tab {
         ActiveTab::Overview => s.tab_all,
-        ActiveTab::AllChecks => s.tab_diagnostics,
         ActiveTab::Category(cat) => i18n::category_label(lang, cat),
         ActiveTab::Maintenance => s.tab_maintenance,
         ActiveTab::Logs => s.tab_logs,
@@ -27,63 +26,105 @@ pub fn render_header(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl In
         ActiveTab::Settings => s.tab_settings,
     };
 
-    let show_back = matches!(view.active_tab, ActiveTab::Category(_));
+    let sys_line = match &view.report {
+        Some(r) => format!(
+            "{}  ·  kernel {}  ·  {} {}",
+            r.system.distro_name,
+            r.system.kernel_version,
+            s.uptime_label,
+            format_uptime(r.system.uptime_secs),
+        ),
+        None => s.scanning_hint.to_string(),
+    };
 
-    h_flex()
-        .w_full()
-        .pb_2p5()
-        .border_b_1()
-        .border_color(p.border)
-        .items_center()
-        .justify_between()
-        .gap_3()
-        .child(
+    let mut header = v_flex().w_full().gap_2p5().pb_2().border_b_1().border_color(p.border).child(
+        h_flex()
+            .w_full()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap_3()
+            .child(
+                v_flex()
+                    .gap_0p5()
+                    .child(
+                        div()
+                            .text_lg()
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(p.text)
+                            .child(page_title),
+                    )
+                    .child(div().text_xs().text_color(p.text_muted).child(sys_line)),
+            )
+            .child(
+                h_flex()
+                    .items_center()
+                    .gap_1p5()
+                    .child(
+                        Button::new("copy-report-btn")
+                            .small()
+                            .ghost()
+                            .icon(IconName::Copy)
+                            .disabled(view.report.is_none())
+                            .label(s.copy_report)
+                            .on_click(cx.listener(|view, _, window, cx| {
+                                view.copy_markdown_report(window, cx);
+                            })),
+                    )
+                    .child(
+                        Button::new("rescan-btn")
+                            .small()
+                            .primary()
+                            .icon(IconName::RefreshCw)
+                            .disabled(view.scanning)
+                            .label(if view.scanning { s.scanning } else { s.rescan })
+                            .on_click(cx.listener(|view, _, _, cx| {
+                                view.trigger_scan(cx);
+                            })),
+                    ),
+            ),
+    );
+
+    if let Some(report) = &view.report
+        && let Some(diff) = &report.boot_diff
+        && diff.has_any_changes()
+    {
+        let lines = diff.summary_lines();
+        let accent = if diff.has_regressions() {
+            p.warn
+        } else {
+            p.accent
+        };
+        header = header.child(
             h_flex()
-                .items_center()
-                .gap_2()
-                .children(show_back.then(|| {
-                    Button::new("back-analysis-btn")
-                        .xsmall()
-                        .ghost()
-                        .label(format!("← {}", s.back_to_analysis))
-                        .on_click(cx.listener(|view, _, _, cx| {
-                            view.active_tab = ActiveTab::Overview;
-                            cx.notify();
-                        }))
-                }))
+                .w_full()
+                .rounded_lg()
+                .overflow_hidden()
+                .bg(p.surface)
+                .border_1()
+                .border_color(p.border)
+                .child(div().w(px(3.)).h_full().bg(accent))
                 .child(
-                    div()
-                        .text_base()
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(p.text)
-                        .child(page_title),
-                ),
-        )
-        .child(
-            h_flex()
-                .items_center()
-                .gap_1p5()
-                .child(
-                    Button::new("sub-copy-report-btn")
-                        .xsmall()
-                        .ghost()
-                        .icon(IconName::Copy)
-                        .disabled(view.report.is_none())
-                        .label(s.copy_report)
-                        .on_click(cx.listener(|view, _, window, cx| {
-                            view.copy_markdown_report(window, cx);
-                        })),
-                )
-                .child(
-                    Button::new("sub-rescan-btn")
-                        .xsmall()
-                        .primary()
-                        .icon(IconName::RefreshCw)
-                        .disabled(view.scanning)
-                        .label(if view.scanning { s.scanning } else { s.rescan })
-                        .on_click(cx.listener(|view, _, _, cx| {
-                            view.trigger_scan(cx);
+                    v_flex()
+                        .flex_1()
+                        .p_2()
+                        .gap_0p5()
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(accent)
+                                .child(s.changes_since_boot),
+                        )
+                        .children(lines.into_iter().map(|line| {
+                            div()
+                                .text_xs()
+                                .text_color(p.text_muted)
+                                .child(format!("• {line}"))
                         })),
                 ),
-        )
+        );
+    }
+
+    header
 }
