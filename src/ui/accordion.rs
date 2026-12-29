@@ -5,9 +5,9 @@ use gpui_kit::{
     *,
 };
 
-use crate::ui::theme::Palette;
+use crate::ui::theme::{Theme, pill_badge};
 
-/// Progressive-disclosure accordion card matching the `sysinfo_view.rs` design language.
+/// Flat, hairline-bordered progressive-disclosure section following Technical Precision.
 #[allow(clippy::too_many_arguments)]
 pub fn render_accordion(
     id: impl Into<ElementId>,
@@ -16,26 +16,38 @@ pub fn render_accordion(
     summary: impl Into<SharedString>,
     badge: Option<(String, Hsla)>,
     expanded: bool,
-    p: Palette,
+    t: Theme,
+    mono: SharedString,
     on_toggle: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     body: Option<AnyElement>,
 ) -> AnyElement {
-    let mut card = v_flex()
+    let mut section = v_flex()
         .w_full()
-        .rounded_lg()
-        .bg(p.surface)
+        .rounded_md()
+        .overflow_hidden()
+        .bg(t.bg_surface)
         .border_1()
-        .border_color(if expanded { p.border_strong } else { p.border })
+        .border_color(if expanded {
+            t.border_strong
+        } else {
+            t.border_subtle
+        })
         .child(
             h_flex()
                 .id(id)
                 .w_full()
-                .px_3()
-                .py_2p5()
+                .min_h(px(36.))
+                .pr_3()
                 .cursor_pointer()
                 .items_center()
                 .justify_between()
                 .gap_3()
+                .bg(if expanded {
+                    t.bg_elevated
+                } else {
+                    t.bg_surface
+                })
+                .hover(move |st| st.bg(t.bg_hover))
                 .on_click(on_toggle)
                 .child(
                     h_flex()
@@ -43,35 +55,42 @@ pub fn render_accordion(
                         .min_w_0()
                         .items_center()
                         .gap_2p5()
+                        .py_1p5()
                         .child(
                             div()
-                                .p_1p5()
-                                .rounded_md()
-                                .bg(p.surface_code)
-                                .border_1()
-                                .border_color(p.border)
-                                .child(Icon::new(icon).size(px(14.)).text_color(if expanded {
-                                    p.accent
+                                .w(px(2.))
+                                .h(px(20.))
+                                .flex_shrink_0()
+                                .bg(if expanded {
+                                    t.accent
                                 } else {
-                                    p.text_muted
-                                })),
+                                    gpui_kit::transparent_black()
+                                }),
                         )
                         .child(
-                            v_flex()
+                            Icon::new(icon)
+                                .size(px(14.))
+                                .text_color(if expanded { t.accent } else { t.text_muted }),
+                        )
+                        .child(
+                            h_flex()
                                 .flex_1()
                                 .min_w_0()
-                                .gap_0p5()
+                                .flex_wrap()
+                                .items_baseline()
+                                .gap_x_2()
+                                .gap_y_0p5()
                                 .child(
                                     div()
-                                        .text_sm()
+                                        .text_size(px(12.))
                                         .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(p.text)
+                                        .text_color(t.text_primary)
                                         .child(title.into()),
                                 )
                                 .child(
                                     div()
-                                        .text_xs()
-                                        .text_color(p.text_muted)
+                                        .text_size(px(11.))
+                                        .text_color(t.text_muted)
                                         .child(summary.into()),
                                 ),
                         ),
@@ -82,17 +101,7 @@ pub fn render_accordion(
                         .items_center()
                         .gap_2()
                         .when_some(badge, |el, (label, color)| {
-                            el.child(
-                                div()
-                                    .px_2()
-                                    .py_0p5()
-                                    .rounded_sm()
-                                    .bg(color.opacity(0.14))
-                                    .text_xs()
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(color)
-                                    .child(label),
-                            )
+                            el.child(pill_badge(label, color, Some(mono)))
                         })
                         .child(
                             Icon::new(if expanded {
@@ -100,22 +109,23 @@ pub fn render_accordion(
                             } else {
                                 IconName::ChevronDown
                             })
-                            .size(px(14.))
-                            .text_color(p.text_dim),
+                            .size(px(13.))
+                            .text_color(t.text_muted),
                         ),
                 ),
         );
 
     if expanded && let Some(inner) = body {
-        card = card.child(
+        section = section.child(
             div()
                 .w_full()
                 .border_t_1()
-                .border_color(p.border)
+                .border_color(t.border_subtle)
                 .p_3()
+                .bg(t.bg_surface)
                 .child(inner),
         );
     }
 
-    card.into_any_element()
+    section.into_any_element()
 }

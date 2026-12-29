@@ -50,7 +50,7 @@ use crate::snapshots::{self, SnapshotsState};
 use crate::storage_analyzer::{self, DirectoryAnalysis};
 use crate::sysinfo::{self, DetailedSystemInfo};
 use crate::terminal;
-use crate::ui::theme::palette;
+use crate::ui::theme::{kbd_badge, mono_font, score_color, status_led, sync_gpui_theme, theme};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActiveTab {
@@ -126,11 +126,7 @@ pub fn run_gui(initial_tab: ActiveTab) {
         .run(move |cx: &mut App| {
             gpui_kit::init(cx);
             let settings = AppSettings::load();
-            let mode = match settings.theme {
-                ThemePreference::Dark => gpui_kit::component::ThemeMode::Dark,
-                ThemePreference::Light => gpui_kit::component::ThemeMode::Light,
-            };
-            gpui_kit::component::Theme::change(mode, None, cx);
+            sync_gpui_theme(settings.theme, None, cx);
 
             let bounds = Bounds::centered(None, size(px(1140.), px(760.)), cx);
             let options = WindowOptions {
@@ -221,6 +217,7 @@ pub struct SysvetView {
     pub show_all_orphans: bool,
     pub show_all_disk_entries: bool,
     pub show_all_services: bool,
+    focus_handle: FocusHandle,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -310,6 +307,7 @@ impl SysvetView {
             show_all_orphans: false,
             show_all_disk_entries: false,
             show_all_services: false,
+            focus_handle: cx.focus_handle(),
             _subscriptions: vec![sub_search, sub_snap],
         };
 
@@ -910,11 +908,7 @@ impl SysvetView {
     ) {
         self.settings.theme = theme;
         let _ = self.settings.save();
-        let mode = match theme {
-            ThemePreference::Dark => gpui_kit::component::ThemeMode::Dark,
-            ThemePreference::Light => gpui_kit::component::ThemeMode::Light,
-        };
-        gpui_kit::component::Theme::change(mode, Some(window), cx);
+        sync_gpui_theme(theme, Some(window), cx);
         cx.notify();
     }
 
@@ -1036,50 +1030,81 @@ impl SysvetView {
         (fail, warn, pass)
     }
 
+    fn handle_key_down(
+        &mut self,
+        event: &KeyDownEvent,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let ks = &event.keystroke;
+        if ks.modifiers.control && !ks.modifiers.alt && ks.key.eq_ignore_ascii_case("r") {
+            self.trigger_scan(cx);
+            return;
+        }
+        if ks.modifiers.alt && !ks.modifiers.control {
+            let next_tab = match ks.key.as_str() {
+                "1" => Some(ActiveTab::Overview),
+                "2" => Some(ActiveTab::Monitor),
+                "3" => Some(ActiveTab::Cleaner),
+                "4" => Some(ActiveTab::Storage),
+                "5" => Some(ActiveTab::Services),
+                "6" => Some(ActiveTab::Diagnostics),
+                "7" => Some(ActiveTab::Settings),
+                _ => None,
+            };
+            if let Some(tab) = next_tab {
+                self.active_tab = tab;
+                cx.notify();
+                return;
+            }
+        }
+        if ks.key == "escape" && self.drawer_open {
+            self.drawer_open = false;
+            cx.notify();
+        }
+    }
+
     fn render_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let p = palette(self.settings.theme);
+        let t = theme(self.settings.theme);
+        let mono = mono_font(cx);
         let s = i18n::tr(self.settings.language);
         let (fail, warn, _) = self.active_severity_counts();
         let diag_badge = if fail > 0 {
-            Some((fail, p.fail))
+            Some((fail, t.danger))
         } else if warn > 0 {
-            Some((warn, p.warn))
+            Some((warn, t.warning))
         } else {
             None
         };
 
         let failed_svcs = self.services_list.iter().filter(|u| u.is_failed()).count();
-        let svc_badge = (failed_svcs > 0).then_some((failed_svcs, p.fail));
+        let svc_badge = (failed_svcs > 0).then_some((failed_svcs, t.danger));
 
         let cleaner_items = self
             .cleaner
             .as_ref()
             .map(|c| c.system_items.len() + c.dev_items.len())
             .unwrap_or(0);
-        let cleaner_badge = (cleaner_items > 0).then_some((cleaner_items, p.accent));
+        let cleaner_badge = (cleaner_items > 0).then_some((cleaner_items, t.accent));
 
         v_flex()
-            .w(px(210.))
+            .w(px(196.))
             .flex_shrink_0()
             .h_full()
-            .p_3()
-            .gap_1p5()
-            .bg(p.sidebar)
+            .bg(t.bg_base)
             .border_r_1()
-            .border_color(p.border)
+            .border_color(t.border_subtle)
             .justify_between()
             .child(
                 v_flex()
                     .w_full()
-                    .gap_1()
                     .child(
                         h_flex()
                             .w_full()
-                            .px_2()
-                            .pb_2p5()
-                            .mb_1()
+                            .h_10()
+                            .px_3()
                             .border_b_1()
-                            .border_color(p.border)
+                            .border_color(t.border_subtle)
                             .items_center()
                             .justify_between()
                             .child(
@@ -1088,116 +1113,130 @@ impl SysvetView {
                                     .gap_2()
                                     .child(
                                         Icon::new(IconName::HeartPulse)
-                                            .size(px(16.))
-                                            .text_color(p.accent),
+                                            .size(px(15.))
+                                            .text_color(t.accent),
                                     )
                                     .child(
                                         div()
-                                            .text_sm()
-                                            .font_weight(FontWeight::BOLD)
-                                            .text_color(p.text)
+                                            .text_size(px(13.))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(t.text_primary)
                                             .child("sysvet"),
                                     ),
                             )
                             .child(
                                 div()
-                                    .px_1p5()
-                                    .py_0p5()
+                                    .px_1()
+                                    .py(px(1.))
                                     .rounded_sm()
-                                    .bg(p.surface)
+                                    .bg(t.bg_elevated)
                                     .border_1()
-                                    .border_color(p.border)
-                                    .text_xs()
-                                    .text_color(p.text_dim)
+                                    .border_color(t.border_subtle)
+                                    .font_family(mono.clone())
+                                    .text_size(px(10.))
+                                    .text_color(t.text_muted)
                                     .child(concat!("v", env!("CARGO_PKG_VERSION"))),
                             ),
                     )
-                    .child(sidebar_nav_item(
-                        "nav-overview",
-                        s.nav_overview,
-                        IconName::Gauge,
-                        self.active_tab == ActiveTab::Overview,
-                        None,
-                        p,
-                        cx.listener(|view, _, _, cx| {
-                            view.active_tab = ActiveTab::Overview;
-                            cx.notify();
-                        }),
-                    ))
-                    .child(sidebar_nav_item(
-                        "nav-monitor",
-                        s.nav_monitor,
-                        IconName::Activity,
-                        self.active_tab == ActiveTab::Monitor,
-                        None,
-                        p,
-                        cx.listener(|view, _, _, cx| {
-                            view.active_tab = ActiveTab::Monitor;
-                            cx.notify();
-                        }),
-                    ))
-                    .child(sidebar_nav_item(
-                        "nav-cleaner",
-                        s.nav_cleaner,
-                        IconName::BroomSparkles,
-                        self.active_tab == ActiveTab::Cleaner,
-                        cleaner_badge,
-                        p,
-                        cx.listener(|view, _, _, cx| {
-                            view.active_tab = ActiveTab::Cleaner;
-                            cx.notify();
-                        }),
-                    ))
-                    .child(sidebar_nav_item(
-                        "nav-storage",
-                        s.nav_storage,
-                        IconName::HardDrive,
-                        self.active_tab == ActiveTab::Storage,
-                        None,
-                        p,
-                        cx.listener(|view, _, _, cx| {
-                            view.active_tab = ActiveTab::Storage;
-                            cx.notify();
-                        }),
-                    ))
-                    .child(sidebar_nav_item(
-                        "nav-services",
-                        s.nav_services,
-                        IconName::Server,
-                        self.active_tab == ActiveTab::Services,
-                        svc_badge,
-                        p,
-                        cx.listener(|view, _, _, cx| {
-                            view.active_tab = ActiveTab::Services;
-                            cx.notify();
-                        }),
-                    ))
-                    .child(sidebar_nav_item(
-                        "nav-diagnostics",
-                        s.nav_diagnostics,
-                        IconName::HeartPulse,
-                        self.active_tab == ActiveTab::Diagnostics,
-                        diag_badge,
-                        p,
-                        cx.listener(|view, _, _, cx| {
-                            view.active_tab = ActiveTab::Diagnostics;
-                            cx.notify();
-                        }),
-                    )),
+                    .child(
+                        v_flex()
+                            .w_full()
+                            .p_2()
+                            .gap_0p5()
+                            .child(sidebar_nav_item(
+                                "nav-overview",
+                                s.nav_overview,
+                                IconName::Gauge,
+                                self.active_tab == ActiveTab::Overview,
+                                None,
+                                t,
+                                mono.clone(),
+                                cx.listener(|view, _, _, cx| {
+                                    view.active_tab = ActiveTab::Overview;
+                                    cx.notify();
+                                }),
+                            ))
+                            .child(sidebar_nav_item(
+                                "nav-monitor",
+                                s.nav_monitor,
+                                IconName::Activity,
+                                self.active_tab == ActiveTab::Monitor,
+                                None,
+                                t,
+                                mono.clone(),
+                                cx.listener(|view, _, _, cx| {
+                                    view.active_tab = ActiveTab::Monitor;
+                                    cx.notify();
+                                }),
+                            ))
+                            .child(sidebar_nav_item(
+                                "nav-cleaner",
+                                s.nav_cleaner,
+                                IconName::BroomSparkles,
+                                self.active_tab == ActiveTab::Cleaner,
+                                cleaner_badge,
+                                t,
+                                mono.clone(),
+                                cx.listener(|view, _, _, cx| {
+                                    view.active_tab = ActiveTab::Cleaner;
+                                    cx.notify();
+                                }),
+                            ))
+                            .child(sidebar_nav_item(
+                                "nav-storage",
+                                s.nav_storage,
+                                IconName::HardDrive,
+                                self.active_tab == ActiveTab::Storage,
+                                None,
+                                t,
+                                mono.clone(),
+                                cx.listener(|view, _, _, cx| {
+                                    view.active_tab = ActiveTab::Storage;
+                                    cx.notify();
+                                }),
+                            ))
+                            .child(sidebar_nav_item(
+                                "nav-services",
+                                s.nav_services,
+                                IconName::Server,
+                                self.active_tab == ActiveTab::Services,
+                                svc_badge,
+                                t,
+                                mono.clone(),
+                                cx.listener(|view, _, _, cx| {
+                                    view.active_tab = ActiveTab::Services;
+                                    cx.notify();
+                                }),
+                            ))
+                            .child(sidebar_nav_item(
+                                "nav-diagnostics",
+                                s.nav_diagnostics,
+                                IconName::HeartPulse,
+                                self.active_tab == ActiveTab::Diagnostics,
+                                diag_badge,
+                                t,
+                                mono.clone(),
+                                cx.listener(|view, _, _, cx| {
+                                    view.active_tab = ActiveTab::Diagnostics;
+                                    cx.notify();
+                                }),
+                            )),
+                    ),
             )
             .child(
                 v_flex()
                     .w_full()
-                    .pt_2()
+                    .p_2()
                     .border_t_1()
-                    .border_color(p.border)
+                    .border_color(t.border_subtle)
                     .child(sidebar_nav_item(
                         "nav-settings",
                         s.nav_settings,
                         IconName::Settings,
                         self.active_tab == ActiveTab::Settings,
                         None,
-                        p,
+                        t,
+                        mono,
                         cx.listener(|view, _, _, cx| {
                             view.active_tab = ActiveTab::Settings;
                             cx.notify();
@@ -1205,56 +1244,193 @@ impl SysvetView {
                     )),
             )
     }
+
+    fn render_status_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = theme(self.settings.theme);
+        let mono = mono_font(cx);
+        let s = i18n::tr(self.settings.language);
+        let (fail, warn, pass) = self.active_severity_counts();
+        let score = self
+            .report
+            .as_ref()
+            .map(|r| r.health_score(&self.settings.ignored_checks));
+
+        let (led_color, status_text) = if self.scanning {
+            (t.accent, s.scanning.to_string())
+        } else if let Some(sc) = score {
+            let color = score_color(sc, t);
+            let summary = if fail > 0 || warn > 0 {
+                format!("{sc}/100 · {fail} {} · {warn} {}", s.fail_short, s.warn_short)
+            } else {
+                format!("{sc}/100 · {pass} OK")
+            };
+            (color, summary)
+        } else {
+            (t.text_muted, "—".to_string())
+        };
+
+        let vitals_text = self.monitor_sample.as_ref().map(|m| {
+            format!("CPU {:>4.1}%  RAM {:>2.0}%", m.cpu_total_pct, m.mem_pct())
+        });
+
+        let has_drawer_log =
+            self.runner_state.status != TaskStatus::Idle || !self.runner_state.lines.is_empty();
+        let task_color = match self.runner_state.status {
+            TaskStatus::Running => t.accent,
+            TaskStatus::Succeeded => t.success,
+            TaskStatus::Failed(_) => t.danger,
+            TaskStatus::Idle => t.text_muted,
+        };
+
+        h_flex()
+            .w_full()
+            .h_6()
+            .flex_shrink_0()
+            .px_3()
+            .bg(t.bg_base)
+            .border_t_1()
+            .border_color(t.border_subtle)
+            .items_center()
+            .justify_between()
+            .gap_3()
+            .child(
+                h_flex()
+                    .items_center()
+                    .gap_2p5()
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .gap_1p5()
+                            .child(status_led(led_color))
+                            .child(
+                                div()
+                                    .font_family(mono.clone())
+                                    .text_size(px(11.))
+                                    .text_color(t.text_secondary)
+                                    .child(status_text),
+                            ),
+                    )
+                    .when_some(vitals_text, |el, txt| {
+                        el.child(div().w(px(1.)).h(px(10.)).bg(t.border_subtle))
+                            .child(
+                                div()
+                                    .font_family(mono.clone())
+                                    .text_size(px(11.))
+                                    .text_color(t.text_muted)
+                                    .child(txt),
+                            )
+                    })
+                    .when(has_drawer_log, |el| {
+                        el.child(div().w(px(1.)).h(px(10.)).bg(t.border_subtle))
+                            .child(
+                                h_flex()
+                                    .id("status-drawer-toggle")
+                                    .px_1p5()
+                                    .py(px(1.))
+                                    .rounded_sm()
+                                    .cursor_pointer()
+                                    .items_center()
+                                    .gap_1()
+                                    .hover(move |st| st.bg(t.bg_hover))
+                                    .on_click(cx.listener(|view, _, _, cx| {
+                                        view.drawer_open = !view.drawer_open;
+                                        cx.notify();
+                                    }))
+                                    .child(status_led(task_color))
+                                    .child(
+                                        div()
+                                            .font_family(mono.clone())
+                                            .text_size(px(11.))
+                                            .text_color(t.text_secondary)
+                                            .child(self.runner_state.title.clone()),
+                                    ),
+                            )
+                    }),
+            )
+            .child(
+                h_flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .gap_1()
+                            .child(kbd_badge("Alt+1-7", t, mono.clone()))
+                            .child(
+                                div()
+                                    .text_size(px(10.))
+                                    .text_color(t.text_muted)
+                                    .child("Tabs"),
+                            ),
+                    )
+                    .child(div().w(px(1.)).h(px(10.)).bg(t.border_subtle))
+                    .child(
+                        div()
+                            .font_family(mono)
+                            .text_size(px(11.))
+                            .text_color(t.text_muted)
+                            .child(concat!("sysvet ", env!("CARGO_PKG_VERSION"))),
+                    ),
+            )
+    }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn sidebar_nav_item(
     id: impl Into<ElementId>,
     label: &'static str,
     icon: IconName,
     active: bool,
     badge: Option<(usize, Hsla)>,
-    p: theme::Palette,
+    t: theme::Theme,
+    mono: SharedString,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
     h_flex()
         .id(id)
         .w_full()
-        .px_2p5()
-        .py_2()
-        .rounded_lg()
+        .h_7()
+        .pr_2()
+        .rounded_sm()
+        .overflow_hidden()
         .cursor_pointer()
         .items_center()
         .justify_between()
         .bg(if active {
-            p.accent.opacity(0.14)
+            t.bg_selected
         } else {
             gpui_kit::transparent_black()
         })
-        .border_1()
-        .border_color(if active {
-            p.accent.opacity(0.32)
-        } else {
-            gpui_kit::transparent_black()
-        })
+        .when(!active, |el| el.hover(move |st| st.bg(t.bg_hover)))
         .on_click(on_click)
         .child(
             h_flex()
+                .h_full()
                 .items_center()
-                .gap_2p5()
-                .child(Icon::new(icon).size(px(15.)).text_color(if active {
-                    p.accent
+                .gap_2()
+                .child(div().w(px(2.)).h_full().bg(if active {
+                    t.accent
                 } else {
-                    p.text_muted
+                    gpui_kit::transparent_black()
+                }))
+                .child(Icon::new(icon).size(px(14.)).text_color(if active {
+                    t.accent
+                } else {
+                    t.text_muted
                 }))
                 .child(
                     div()
-                        .text_xs()
+                        .text_size(px(12.))
                         .font_weight(if active {
                             FontWeight::SEMIBOLD
                         } else {
-                            FontWeight::MEDIUM
+                            FontWeight::NORMAL
                         })
-                        .text_color(if active { p.text } else { p.text_muted })
+                        .text_color(if active {
+                            t.text_primary
+                        } else {
+                            t.text_secondary
+                        })
                         .child(label),
                 ),
         )
@@ -1262,11 +1438,12 @@ fn sidebar_nav_item(
             el.child(
                 div()
                     .px_1p5()
-                    .py_0p5()
-                    .rounded_full()
-                    .bg(color.opacity(0.18))
-                    .text_xs()
-                    .font_weight(FontWeight::BOLD)
+                    .py(px(1.))
+                    .rounded_sm()
+                    .bg(color.opacity(0.14))
+                    .font_family(mono)
+                    .text_size(px(10.))
+                    .font_weight(FontWeight::SEMIBOLD)
                     .text_color(color)
                     .child(format!("{count}")),
             )
@@ -1275,80 +1452,97 @@ fn sidebar_nav_item(
 
 impl Render for SysvetView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let p = palette(self.settings.theme);
+        let t = theme(self.settings.theme);
         let s = i18n::tr(self.settings.language);
         let drawer = console_drawer::render_console_drawer(self, cx);
 
-        h_flex()
+        v_flex()
             .size_full()
-            .bg(p.canvas)
-            .text_color(p.text)
-            .child(self.render_sidebar(cx))
+            .track_focus(&self.focus_handle)
+            .on_key_down(cx.listener(Self::handle_key_down))
+            .bg(t.bg_base)
+            .text_color(t.text_primary)
             .child(
-                v_flex()
+                h_flex()
                     .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .p_5()
-                    .gap_3p5()
-                    .child(header::render_header(self, cx))
+                    .min_h_0()
+                    .w_full()
+                    .child(self.render_sidebar(cx))
                     .child(
-                        div()
-                            .id("main-scroll-content")
+                        v_flex()
                             .flex_1()
-                            .min_h_0()
-                            .overflow_y_scrollbar()
-                            .pr_1()
-                            .child(match self.active_tab {
-                                ActiveTab::Settings => {
-                                    settings_view::render_settings(self, cx).into_any_element()
-                                }
-                                ActiveTab::Monitor => {
-                                    monitor_view::render_monitor(self, cx).into_any_element()
-                                }
-                                ActiveTab::Cleaner => {
-                                    cleaner_view::render_cleaner(self, cx).into_any_element()
-                                }
-                                ActiveTab::Storage => {
-                                    storage_view::render_storage(self, cx).into_any_element()
-                                }
-                                ActiveTab::Services => {
-                                    services_view::render_services(self, cx).into_any_element()
-                                }
-                                ActiveTab::Diagnostics => {
-                                    diagnostics_view::render_diagnostics(self, cx).into_any_element()
-                                }
-                                ActiveTab::Overview if self.scanning && self.report.is_none() => {
-                                    v_flex()
-                                        .w_full()
-                                        .py_12()
-                                        .items_center()
-                                        .gap_2()
-                                        .child(
-                                            Icon::new(IconName::RefreshCw)
-                                                .size(px(24.))
-                                                .text_color(p.accent),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_base()
-                                                .font_weight(FontWeight::MEDIUM)
-                                                .child(s.scanning),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_sm()
-                                                .text_color(p.text_muted)
-                                                .child(s.scanning_hint),
-                                        )
-                                        .into_any_element()
-                                }
-                                ActiveTab::Overview => {
-                                    overview::render_overview(self, cx).into_any_element()
-                                }
-                            }),
-                    )
-                    .when_some(drawer, |el, d| el.child(d)),
+                            .min_w_0()
+                            .h_full()
+                            .bg(t.bg_surface)
+                            .child(header::render_header(self, cx))
+                            .child(
+                                div()
+                                    .id("main-scroll-content")
+                                    .flex_1()
+                                    .min_h_0()
+                                    .overflow_y_scrollbar()
+                                    .p_4()
+                                    .child(match self.active_tab {
+                                        ActiveTab::Settings => {
+                                            settings_view::render_settings(self, cx)
+                                                .into_any_element()
+                                        }
+                                        ActiveTab::Monitor => {
+                                            monitor_view::render_monitor(self, cx)
+                                                .into_any_element()
+                                        }
+                                        ActiveTab::Cleaner => {
+                                            cleaner_view::render_cleaner(self, cx)
+                                                .into_any_element()
+                                        }
+                                        ActiveTab::Storage => {
+                                            storage_view::render_storage(self, cx)
+                                                .into_any_element()
+                                        }
+                                        ActiveTab::Services => {
+                                            services_view::render_services(self, cx)
+                                                .into_any_element()
+                                        }
+                                        ActiveTab::Diagnostics => {
+                                            diagnostics_view::render_diagnostics(self, cx)
+                                                .into_any_element()
+                                        }
+                                        ActiveTab::Overview
+                                            if self.scanning && self.report.is_none() =>
+                                        {
+                                            v_flex()
+                                                .w_full()
+                                                .py_10()
+                                                .items_center()
+                                                .gap_2()
+                                                .child(
+                                                    Icon::new(IconName::RefreshCw)
+                                                        .size(px(18.))
+                                                        .text_color(t.accent),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .text_size(px(13.))
+                                                        .font_weight(FontWeight::MEDIUM)
+                                                        .text_color(t.text_primary)
+                                                        .child(s.scanning),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .text_size(px(11.))
+                                                        .text_color(t.text_muted)
+                                                        .child(s.scanning_hint),
+                                                )
+                                                .into_any_element()
+                                        }
+                                        ActiveTab::Overview => {
+                                            overview::render_overview(self, cx).into_any_element()
+                                        }
+                                    }),
+                            )
+                            .when_some(drawer, |el, d| el.child(d)),
+                    ),
             )
+            .child(self.render_status_bar(cx))
     }
 }

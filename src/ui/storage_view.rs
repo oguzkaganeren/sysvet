@@ -20,22 +20,22 @@ use crate::snapshots::{self, SnapshotBackend};
 use crate::storage_analyzer::format_bytes_short;
 use crate::ui::accordion::render_accordion;
 use crate::ui::cards::render_check_card;
-use crate::ui::theme::{palette, usage_color};
+use crate::ui::theme::{mono_font, pill_badge, theme, usage_color};
 use crate::ui::{RefreshTarget, StorageSubTab, SysvetView};
 
 const DISK_PREVIEW_LIMIT: usize = 15;
 
 pub fn render_storage(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoElement {
-    let p = palette(view.settings.theme);
+    let t = theme(view.settings.theme);
     let s = i18n::tr(view.settings.language);
 
     let sub_bar = h_flex()
         .p_0p5()
-        .rounded_lg()
-        .bg(p.surface)
+        .rounded_sm()
+        .bg(t.bg_elevated)
         .border_1()
-        .border_color(p.border)
-        .gap_1()
+        .border_color(t.border_subtle)
+        .gap_0p5()
         .child(sub_btn(
             "st-tab-analyzer",
             s.st_sub_analyzer,
@@ -94,13 +94,14 @@ fn sub_btn(
 }
 
 fn render_analyzer(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoElement {
-    let p = palette(view.settings.theme);
+    let t = theme(view.settings.theme);
+    let mono = mono_font(cx);
     let s = i18n::tr(view.settings.language);
     let home = dirs::home_dir();
 
-    let mut page = v_flex().w_full().gap_3();
+    let mut page = v_flex().w_full().gap_2p5();
 
-    // Mounted filesystems collapsed accordion
+    // Mounted filesystems accordion
     if let Some(si) = &view.sysinfo
         && !si.storage.mounts.is_empty()
     {
@@ -116,28 +117,32 @@ fn render_analyzer(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl Into
             si.storage.mounts.len()
         );
         let mounts_open = view.expanded_sections.contains("st_mounts");
+        let mono_mnt = mono.clone();
         let mounts_body = mounts_open.then(|| {
             h_flex()
                 .w_full()
                 .flex_wrap()
-                .gap_2()
+                .rounded_sm()
+                .overflow_hidden()
+                .border_1()
+                .border_color(t.border_subtle)
                 .children(si.storage.mounts.iter().enumerate().map(|(idx, m)| {
                     let pct = if m.total_bytes > 0 {
                         (m.used_bytes as f32 / m.total_bytes as f32 * 100.0).clamp(0.0, 100.0)
                     } else {
                         0.0
                     };
-                    let c = usage_color(pct, p);
+                    let c = usage_color(pct, t);
                     let mp = m.mountpoint.clone();
                     v_flex()
                         .w(px(210.))
                         .flex_grow(1.0)
                         .p_2p5()
-                        .gap_1p5()
-                        .rounded_md()
-                        .bg(p.surface_code)
-                        .border_1()
-                        .border_color(p.border)
+                        .gap_1()
+                        .bg(t.bg_elevated)
+                        .border_r_1()
+                        .border_b_1()
+                        .border_color(t.border_subtle)
                         .child(
                             h_flex()
                                 .w_full()
@@ -150,15 +155,17 @@ fn render_analyzer(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl Into
                                         .gap_1p5()
                                         .child(
                                             div()
-                                                .text_xs()
+                                                .font_family(mono_mnt.clone())
+                                                .text_size(px(11.))
                                                 .font_weight(FontWeight::SEMIBOLD)
-                                                .text_color(p.text)
+                                                .text_color(t.text_primary)
                                                 .child(m.mountpoint.clone()),
                                         )
                                         .child(
                                             div()
-                                                .text_xs()
-                                                .text_color(p.text_dim)
+                                                .font_family(mono_mnt.clone())
+                                                .text_size(px(10.))
+                                                .text_color(t.text_muted)
                                                 .child(m.fs_type.clone()),
                                         ),
                                 )
@@ -175,24 +182,27 @@ fn render_analyzer(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl Into
                         .child(
                             div()
                                 .w_full()
-                                .h(px(4.))
-                                .rounded_full()
-                                .bg(p.border)
+                                .h(px(3.))
+                                .rounded_sm()
+                                .bg(t.border_subtle)
                                 .overflow_hidden()
                                 .child(
                                     div()
                                         .h_full()
                                         .w(relative((pct / 100.0).clamp(0.02, 1.0)))
-                                        .rounded_full()
                                         .bg(c),
                                 ),
                         )
                         .child(
-                            div().text_xs().text_color(p.text_muted).child(format!(
-                                "{} / {} ({pct:.0}%)",
-                                format_bytes_short(m.used_bytes),
-                                format_bytes_short(m.total_bytes)
-                            )),
+                            div()
+                                .font_family(mono_mnt.clone())
+                                .text_size(px(11.))
+                                .text_color(t.text_secondary)
+                                .child(format!(
+                                    "{} / {} ({pct:.0}%)",
+                                    format_bytes_short(m.used_bytes),
+                                    format_bytes_short(m.total_bytes)
+                                )),
                         )
                 }))
                 .into_any_element()
@@ -202,15 +212,16 @@ fn render_analyzer(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl Into
             IconName::HardDrive,
             s.st_mounts_title,
             summary,
-            Some((format!("{max_pct:.0}%"), usage_color(max_pct, p))),
+            Some((format!("{max_pct:.0}%"), usage_color(max_pct, t))),
             mounts_open,
-            p,
+            t,
+            mono.clone(),
             cx.listener(|view, _, _, cx| view.toggle_section("st_mounts", cx)),
             mounts_body,
         ));
     }
 
-    // Quick jump chips + current path bar
+    // Quick jump chips + path toolbar
     let mut quick_paths: Vec<(&'static str, std::path::PathBuf)> = Vec::new();
     if let Some(ref h) = home {
         quick_paths.push(("Home", h.clone()));
@@ -226,18 +237,21 @@ fn render_analyzer(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl Into
 
     let nav_bar = v_flex()
         .w_full()
-        .p_3()
-        .gap_2()
-        .rounded_lg()
-        .bg(p.surface)
+        .rounded_md()
+        .overflow_hidden()
+        .bg(t.bg_elevated)
         .border_1()
-        .border_color(p.border)
+        .border_color(t.border_subtle)
         .child(
             h_flex()
                 .w_full()
                 .flex_wrap()
+                .px_2p5()
+                .py_1p5()
                 .items_center()
-                .gap_1p5()
+                .gap_1()
+                .border_b_1()
+                .border_color(t.border_subtle)
                 .children(quick_paths.into_iter().enumerate().map(|(idx, (lbl, path))| {
                     let is_curr = path.to_string_lossy() == current_path;
                     let b = Button::new(("disk-quick", idx)).xsmall().label(lbl);
@@ -251,6 +265,8 @@ fn render_analyzer(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl Into
             h_flex()
                 .w_full()
                 .flex_wrap()
+                .px_2p5()
+                .py_1p5()
                 .items_center()
                 .justify_between()
                 .gap_2()
@@ -275,9 +291,13 @@ fn render_analyzer(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl Into
                         )
                         .child(
                             div()
-                                .text_xs()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .font_family(mono.clone())
+                                .text_size(px(11.))
                                 .font_weight(FontWeight::MEDIUM)
-                                .text_color(p.text)
+                                .text_color(t.text_primary)
                                 .child(current_path.clone()),
                         ),
                 )
@@ -300,11 +320,16 @@ fn render_analyzer(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl Into
         return page.child(
             v_flex()
                 .w_full()
-                .py_10()
+                .py_8()
                 .items_center()
                 .gap_2()
-                .child(Icon::new(IconName::RefreshCw).size(px(20.)).text_color(p.accent))
-                .child(div().text_xs().text_color(p.text_muted).child(s.st_analyzing)),
+                .child(Icon::new(IconName::RefreshCw).size(px(16.)).text_color(t.accent))
+                .child(
+                    div()
+                        .text_size(px(11.))
+                        .text_color(t.text_muted)
+                        .child(s.st_analyzing),
+                ),
         );
     }
 
@@ -316,14 +341,14 @@ fn render_analyzer(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl Into
         return page.child(
             div()
                 .w_full()
-                .p_6()
-                .rounded_lg()
-                .bg(p.surface)
+                .p_4()
+                .rounded_md()
+                .bg(t.bg_elevated)
                 .border_1()
-                .border_color(p.border)
+                .border_color(t.border_subtle)
                 .text_center()
-                .text_xs()
-                .text_color(p.text_muted)
+                .text_size(px(11.))
+                .text_color(t.text_muted)
                 .child(s.st_empty_dir),
         );
     }
@@ -343,14 +368,13 @@ fn render_analyzer(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl Into
         DISK_PREVIEW_LIMIT
     };
 
-    let entries_card = v_flex()
+    let entries_table = v_flex()
         .w_full()
-        .p_2p5()
-        .gap_1()
-        .rounded_lg()
-        .bg(p.surface)
+        .rounded_md()
+        .overflow_hidden()
+        .bg(t.bg_surface)
         .border_1()
-        .border_color(p.border)
+        .border_color(t.border_subtle)
         .children(
             analysis
                 .entries
@@ -374,18 +398,20 @@ fn render_analyzer(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl Into
 
                     h_flex()
                         .w_full()
-                        .px_2()
-                        .py_1p5()
-                        .rounded_md()
-                        .bg(p.surface_code.opacity(0.6))
+                        .h_8()
+                        .px_2p5()
+                        .border_b_1()
+                        .border_color(t.border_subtle)
                         .items_center()
                         .justify_between()
                         .gap_2()
+                        .hover(move |st| st.bg(t.bg_hover))
                         .child(
                             h_flex()
                                 .id(("disk-entry", idx))
                                 .flex_1()
                                 .min_w_0()
+                                .h_full()
                                 .items_center()
                                 .gap_2()
                                 .when(entry.is_dir, |el| {
@@ -402,20 +428,22 @@ fn render_analyzer(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl Into
                                     } else {
                                         IconName::FileText
                                     })
-                                    .size(px(14.))
+                                    .size(px(13.))
                                     .text_color(if entry.is_dir {
-                                        p.accent
+                                        t.accent
                                     } else {
-                                        p.text_muted
+                                        t.text_muted
                                     }),
                                 )
                                 .child(
                                     div()
                                         .flex_1()
                                         .min_w_0()
-                                        .text_xs()
+                                        .truncate()
+                                        .font_family(mono.clone())
+                                        .text_size(px(11.))
                                         .font_weight(FontWeight::MEDIUM)
-                                        .text_color(p.text)
+                                        .text_color(t.text_primary)
                                         .child(entry.name.clone()),
                                 ),
                         )
@@ -427,33 +455,34 @@ fn render_analyzer(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl Into
                                 .child(
                                     div()
                                         .w(px(64.))
-                                        .h(px(4.))
-                                        .rounded_full()
-                                        .bg(p.border)
+                                        .h(px(3.))
+                                        .rounded_sm()
+                                        .bg(t.border_subtle)
                                         .overflow_hidden()
                                         .child(
                                             div()
                                                 .h_full()
                                                 .w(relative(ratio))
-                                                .rounded_full()
-                                                .bg(p.accent.opacity(0.85)),
+                                                .bg(t.accent.opacity(0.85)),
                                         ),
                                 )
                                 .child(
                                     div()
-                                        .w(px(30.))
+                                        .w(px(32.))
                                         .text_right()
-                                        .text_xs()
-                                        .text_color(p.text_dim)
+                                        .font_family(mono.clone())
+                                        .text_size(px(11.))
+                                        .text_color(t.text_muted)
                                         .child(format!("{pct:.0}%")),
                                 )
                                 .child(
                                     div()
-                                        .w(px(62.))
+                                        .w(px(66.))
                                         .text_right()
-                                        .text_xs()
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(p.text_muted)
+                                        .font_family(mono.clone())
+                                        .text_size(px(11.))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(t.text_secondary)
                                         .child(format_bytes_short(entry.size_bytes)),
                                 )
                                 .child(
@@ -485,7 +514,7 @@ fn render_analyzer(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl Into
         )
         .when(total_entries > DISK_PREVIEW_LIMIT, |el| {
             el.child(
-                h_flex().w_full().pt_1().justify_center().child(
+                h_flex().w_full().py_1().justify_center().bg(t.bg_elevated).child(
                     Button::new("disk-toggle-all")
                         .xsmall()
                         .ghost()
@@ -502,36 +531,42 @@ fn render_analyzer(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl Into
             )
         });
 
-    page.child(entries_card)
+    page.child(entries_table)
 }
 
 fn render_snapshots(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoElement {
-    let p = palette(view.settings.theme);
+    let t = theme(view.settings.theme);
+    let mono = mono_font(cx);
     let s = i18n::tr(view.settings.language);
     let is_running = view.is_task_running();
 
     if view.snapshots_loading {
         return v_flex()
             .w_full()
-            .py_10()
+            .py_8()
             .items_center()
             .gap_2()
-            .child(Icon::new(IconName::RefreshCw).size(px(20.)).text_color(p.accent))
-            .child(div().text_xs().text_color(p.text_muted).child(s.scanning));
+            .child(Icon::new(IconName::RefreshCw).size(px(16.)).text_color(t.accent))
+            .child(
+                div()
+                    .text_size(px(11.))
+                    .text_color(t.text_muted)
+                    .child(s.scanning),
+            );
     }
 
     let Some(state) = &view.snapshots_state else {
         return v_flex()
             .w_full()
-            .p_6()
-            .rounded_lg()
-            .bg(p.surface)
+            .p_4()
+            .rounded_md()
+            .bg(t.bg_elevated)
             .border_1()
-            .border_color(p.border)
+            .border_color(t.border_subtle)
             .items_center()
             .child(
                 Button::new("snap-init-load")
-                    .small()
+                    .xsmall()
                     .primary()
                     .label(s.st_snap_load_admin)
                     .on_click(cx.listener(|view, _, _, cx| {
@@ -541,9 +576,19 @@ fn render_snapshots(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl Int
     };
 
     if state.backend == SnapshotBackend::None {
-        return v_flex().w_full().p_6().rounded_lg().bg(p.surface).border_1().border_color(p.border).child(
-            div().text_xs().text_color(p.text_muted).child(s.st_snap_none),
-        );
+        return v_flex()
+            .w_full()
+            .p_4()
+            .rounded_md()
+            .bg(t.bg_elevated)
+            .border_1()
+            .border_color(t.border_subtle)
+            .child(
+                div()
+                    .text_size(px(11.))
+                    .text_color(t.text_muted)
+                    .child(s.st_snap_none),
+            );
     }
 
     let backend_name = match state.backend {
@@ -552,16 +597,16 @@ fn render_snapshots(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl Int
         SnapshotBackend::None => "None",
     };
 
-    let mut page = v_flex().w_full().gap_3();
+    let mut page = v_flex().w_full().gap_2p5();
 
     let header = v_flex()
         .w_full()
-        .p_3p5()
-        .gap_2p5()
-        .rounded_lg()
-        .bg(p.surface)
+        .p_3()
+        .gap_2()
+        .rounded_md()
+        .bg(t.bg_elevated)
         .border_1()
-        .border_color(p.border)
+        .border_color(t.border_subtle)
         .child(
             h_flex()
                 .w_full()
@@ -573,31 +618,22 @@ fn render_snapshots(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl Int
                     h_flex()
                         .items_center()
                         .gap_2()
-                        .child(Icon::new(IconName::Camera).size(px(15.)).text_color(p.accent))
+                        .child(Icon::new(IconName::Camera).size(px(14.)).text_color(t.accent))
                         .child(
                             div()
-                                .text_sm()
+                                .text_size(px(12.))
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(p.text)
+                                .text_color(t.text_primary)
                                 .child(format!("{}: {backend_name}", s.st_snap_backend)),
                         )
                         .when(state.limine_sync_enabled, |el| {
-                            el.child(
-                                div()
-                                    .px_1p5()
-                                    .py_0p5()
-                                    .rounded_sm()
-                                    .bg(p.pass.opacity(0.14))
-                                    .text_xs()
-                                    .text_color(p.pass)
-                                    .child(s.st_snap_limine),
-                            )
+                            el.child(pill_badge(s.st_snap_limine, t.success, None))
                         }),
                 )
                 .child(
                     h_flex()
                         .items_center()
-                        .gap_1p5()
+                        .gap_1()
                         .children(state.configs.iter().enumerate().map(|(idx, cfg)| {
                             let active = *cfg == state.active_config;
                             let cfg_click = cfg.clone();
@@ -643,7 +679,7 @@ fn render_snapshots(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl Int
                     )
                     .child(
                         Button::new("snap-create-btn")
-                            .small()
+                            .xsmall()
                             .primary()
                             .icon(IconName::Camera)
                             .disabled(is_running)
@@ -667,7 +703,7 @@ fn render_snapshots(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl Int
                     .when(sel_count > 0, |el2| {
                         el2.child(
                             Button::new("snap-delete-btn")
-                                .small()
+                                .xsmall()
                                 .danger()
                                 .icon(IconName::Trash)
                                 .disabled(is_running)
@@ -700,13 +736,14 @@ fn render_snapshots(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl Int
         page = page.child(
             div()
                 .w_full()
-                .p_3()
-                .rounded_lg()
-                .bg(p.warn.opacity(0.12))
+                .px_3()
+                .py_2()
+                .rounded_sm()
+                .bg(t.warning.opacity(0.12))
                 .border_1()
-                .border_color(p.warn.opacity(0.4))
-                .text_xs()
-                .text_color(p.warn)
+                .border_color(t.warning.opacity(0.35))
+                .text_size(px(11.))
+                .text_color(t.warning)
                 .child(err.clone()),
         );
     }
@@ -715,22 +752,22 @@ fn render_snapshots(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl Int
         return page.child(
             v_flex()
                 .w_full()
-                .p_8()
-                .gap_3()
+                .p_6()
+                .gap_2p5()
                 .items_center()
-                .rounded_lg()
-                .bg(p.surface)
+                .rounded_md()
+                .bg(t.bg_elevated)
                 .border_1()
-                .border_color(p.border)
+                .border_color(t.border_subtle)
                 .child(
                     div()
-                        .text_xs()
-                        .text_color(p.text_muted)
+                        .text_size(px(11.))
+                        .text_color(t.text_secondary)
                         .child("Snapshot listing requires administrator permission."),
                 )
                 .child(
                     Button::new("snap-unlock-btn")
-                        .small()
+                        .xsmall()
                         .primary()
                         .icon(IconName::Shield)
                         .label(s.st_snap_load_admin)
@@ -749,26 +786,25 @@ fn render_snapshots(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl Int
         return page.child(
             div()
                 .w_full()
-                .p_6()
-                .rounded_lg()
-                .bg(p.surface)
+                .p_4()
+                .rounded_md()
+                .bg(t.bg_elevated)
                 .border_1()
-                .border_color(p.border)
+                .border_color(t.border_subtle)
                 .text_center()
-                .text_xs()
-                .text_color(p.text_muted)
+                .text_size(px(11.))
+                .text_color(t.text_muted)
                 .child(s.st_snap_empty),
         );
     }
 
-    let list_card = v_flex()
+    let list_table = v_flex()
         .w_full()
-        .p_3()
-        .gap_1p5()
-        .rounded_lg()
-        .bg(p.surface)
+        .rounded_md()
+        .overflow_hidden()
+        .bg(t.bg_surface)
         .border_1()
-        .border_color(p.border)
+        .border_color(t.border_subtle)
         .children(state.snapshots.iter().enumerate().map(|(idx, snap)| {
             let can_delete = snap.id != "0" && !snap.is_current;
             let id_chk = snap.id.clone();
@@ -776,15 +812,17 @@ fn render_snapshots(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl Int
             h_flex()
                 .w_full()
                 .flex_wrap()
-                .p_2p5()
-                .rounded_md()
-                .bg(p.surface_code)
-                .border_1()
-                .border_color(if snap.is_current {
-                    p.accent.opacity(0.4)
+                .px_3()
+                .py_2()
+                .bg(if checked {
+                    t.bg_selected
+                } else if snap.is_current {
+                    t.bg_elevated
                 } else {
-                    p.border
+                    t.bg_surface
                 })
+                .border_b_1()
+                .border_color(t.border_subtle)
                 .items_center()
                 .justify_between()
                 .gap_2()
@@ -793,7 +831,7 @@ fn render_snapshots(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl Int
                         .flex_1()
                         .min_w_0()
                         .items_center()
-                        .gap_2p5()
+                        .gap_2()
                         .when(can_delete, |el| {
                             el.child(
                                 Checkbox::new(("snap-chk", idx))
@@ -808,19 +846,11 @@ fn render_snapshots(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl Int
                                     })),
                             )
                         })
-                        .child(
-                            div()
-                                .px_1p5()
-                                .py_0p5()
-                                .rounded_sm()
-                                .bg(p.surface)
-                                .border_1()
-                                .border_color(p.border)
-                                .text_xs()
-                                .font_weight(FontWeight::BOLD)
-                                .text_color(p.accent)
-                                .child(format!("#{}", snap.id)),
-                        )
+                        .child(pill_badge(
+                            format!("#{}", snap.id),
+                            t.accent,
+                            Some(mono.clone()),
+                        ))
                         .child(
                             v_flex()
                                 .min_w_0()
@@ -830,9 +860,9 @@ fn render_snapshots(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl Int
                                         .gap_1p5()
                                         .child(
                                             div()
-                                                .text_xs()
+                                                .text_size(px(12.))
                                                 .font_weight(FontWeight::MEDIUM)
-                                                .text_color(p.text)
+                                                .text_color(t.text_primary)
                                                 .child(if snap.description.is_empty() {
                                                     snap.snap_type.clone()
                                                 } else {
@@ -840,22 +870,14 @@ fn render_snapshots(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl Int
                                                 }),
                                         )
                                         .when(snap.is_current, |el| {
-                                            el.child(
-                                                div()
-                                                    .px_1p5()
-                                                    .py_0p5()
-                                                    .rounded_sm()
-                                                    .bg(p.accent.opacity(0.15))
-                                                    .text_xs()
-                                                    .text_color(p.accent)
-                                                    .child(s.st_snap_current),
-                                            )
+                                            el.child(pill_badge(s.st_snap_current, t.accent, None))
                                         }),
                                 )
                                 .child(
                                     div()
-                                        .text_xs()
-                                        .text_color(p.text_dim)
+                                        .font_family(mono.clone())
+                                        .text_size(px(11.))
+                                        .text_color(t.text_muted)
                                         .child(snap.date.clone()),
                                 ),
                         ),
@@ -864,21 +886,24 @@ fn render_snapshots(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl Int
                     el.child(
                         div()
                             .px_1p5()
-                            .py_0p5()
+                            .py(px(1.))
                             .rounded_sm()
-                            .bg(p.surface)
-                            .text_xs()
-                            .text_color(p.text_muted)
+                            .bg(t.bg_elevated)
+                            .border_1()
+                            .border_color(t.border_subtle)
+                            .font_family(mono.clone())
+                            .text_size(px(10.))
+                            .text_color(t.text_muted)
                             .child(snap.cleanup.clone()),
                     )
                 })
         }));
 
-    page.child(list_card)
+    page.child(list_table)
 }
 
 fn render_smart(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoElement {
-    let p = palette(view.settings.theme);
+    let t = theme(view.settings.theme);
     let s = i18n::tr(view.settings.language);
 
     let smart_checks: Vec<_> = view
@@ -892,18 +917,19 @@ fn render_smart(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoEle
         })
         .unwrap_or_default();
 
-    let mut page = v_flex().w_full().gap_3().child(
+    let mut page = v_flex().w_full().gap_2p5().child(
         h_flex()
             .w_full()
             .flex_wrap()
-            .p_3p5()
+            .px_3()
+            .py_2p5()
             .gap_3()
             .items_center()
             .justify_between()
-            .rounded_lg()
-            .bg(p.surface)
+            .rounded_md()
+            .bg(t.bg_elevated)
             .border_1()
-            .border_color(p.border)
+            .border_color(t.border_subtle)
             .child(
                 v_flex()
                     .flex_1()
@@ -911,21 +937,21 @@ fn render_smart(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoEle
                     .gap_0p5()
                     .child(
                         div()
-                            .text_sm()
+                            .text_size(px(12.))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(p.text)
+                            .text_color(t.text_primary)
                             .child(s.st_smart_title),
                     )
                     .child(
                         div()
-                            .text_xs()
-                            .text_color(p.text_muted)
+                            .text_size(px(11.))
+                            .text_color(t.text_secondary)
                             .child(s.st_smart_desc),
                     ),
             )
             .child(
                 Button::new("st-run-smart")
-                    .small()
+                    .xsmall()
                     .primary()
                     .icon(IconName::HardDrive)
                     .disabled(view.smart_scanning)
@@ -944,20 +970,27 @@ fn render_smart(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoEle
         page = page.child(
             div()
                 .w_full()
-                .p_8()
-                .rounded_lg()
-                .bg(p.surface)
+                .p_6()
+                .rounded_md()
+                .bg(t.bg_elevated)
                 .border_1()
-                .border_color(p.border)
+                .border_color(t.border_subtle)
                 .text_center()
-                .text_xs()
-                .text_color(p.text_muted)
+                .text_size(px(11.))
+                .text_color(t.text_muted)
                 .child(s.st_smart_empty),
         );
     } else {
+        let mut list = v_flex()
+            .w_full()
+            .rounded_md()
+            .overflow_hidden()
+            .border_1()
+            .border_color(t.border_subtle);
         for (idx, check) in smart_checks.into_iter().enumerate() {
-            page = page.child(render_check_card(view, idx, check, cx));
+            list = list.child(render_check_card(view, idx, check, cx));
         }
+        page = page.child(list);
     }
 
     page

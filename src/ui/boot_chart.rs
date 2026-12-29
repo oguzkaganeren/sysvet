@@ -1,85 +1,77 @@
 use gpui_kit::{
-    assets::IconName,
-    component::{Icon, h_flex, v_flex},
+    component::{h_flex, v_flex},
     *,
 };
 
-use crate::i18n;
 use crate::model::BootUnitTiming;
 use crate::ui::SysvetView;
-use crate::ui::theme::palette;
+use crate::ui::theme::{Theme, mono_font, theme};
 
-pub fn render_boot_chart(view: &SysvetView) -> Option<AnyElement> {
+pub fn render_boot_chart(view: &SysvetView, cx: &App) -> Option<AnyElement> {
     let units = &view.report.as_ref()?.slowest_boot_units;
     if units.is_empty() {
         return None;
     }
 
-    let p = palette(view.settings.theme);
-    let s = i18n::tr(view.settings.language);
+    let t = theme(view.settings.theme);
+    let mono = mono_font(cx);
     let max_ms = units.iter().map(|u| u.duration_ms).max().unwrap_or(1).max(1);
 
-    let card = v_flex()
+    let panel = v_flex()
         .w_full()
-        .p_3()
-        .gap_2p5()
-        .rounded_lg()
-        .bg(p.surface)
+        .rounded_sm()
+        .overflow_hidden()
+        .bg(t.bg_elevated)
         .border_1()
-        .border_color(p.border)
+        .border_color(t.border_subtle)
         .child(
             h_flex()
                 .w_full()
-                .flex_wrap()
+                .px_2p5()
+                .py_1p5()
+                .border_b_1()
+                .border_color(t.border_subtle)
                 .items_center()
                 .justify_between()
-                .gap_2()
                 .child(
-                    h_flex()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            Icon::new(IconName::Cpu)
-                                .size(px(15.))
-                                .text_color(p.accent),
-                        )
-                        .child(
-                            div()
-                                .text_sm()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(p.text)
-                                .child(s.boot_chart_title),
-                        ),
+                    div()
+                        .font_family(mono.clone())
+                        .text_size(px(10.))
+                        .text_color(t.text_muted)
+                        .child("systemd-analyze blame"),
                 )
                 .child(
                     div()
-                        .text_xs()
-                        .text_color(p.text_dim)
-                        .child("systemd-analyze blame"),
+                        .font_family(mono.clone())
+                        .text_size(px(10.))
+                        .text_color(t.text_muted)
+                        .child(format!("{} units", units.len())),
                 ),
         )
         .child(
             v_flex()
                 .w_full()
+                .p_2p5()
                 .gap_2()
-                .children(units.iter().map(|u| render_bar_row(u, max_ms, p))),
+                .children(units.iter().map(|u| render_bar_row(u, max_ms, t, mono.clone()))),
         );
 
-    Some(card.into_any_element())
+    Some(panel.into_any_element())
 }
 
 fn render_bar_row(
     item: &BootUnitTiming,
     max_ms: u64,
-    p: crate::ui::theme::Palette,
+    t: Theme,
+    mono: SharedString,
 ) -> impl IntoElement {
     let ratio = (item.duration_ms as f32 / max_ms as f32).clamp(0.03, 1.0);
     let (bar_color, label_color) = if item.duration_ms >= 5000 {
-        (p.fail, p.fail)
+        (t.danger, t.danger)
     } else if item.duration_ms >= 1500 {
-        (p.warn, p.warn)
+        (t.warning, t.warning)
     } else {
-        (p.accent, p.text_muted)
+        (t.accent, t.text_secondary)
     };
 
     v_flex()
@@ -93,13 +85,15 @@ fn render_bar_row(
                 .gap_2()
                 .child(
                     div()
-                        .text_xs()
-                        .text_color(p.text)
+                        .font_family(mono.clone())
+                        .text_size(px(11.))
+                        .text_color(t.text_primary)
                         .child(item.unit.clone()),
                 )
                 .child(
                     div()
-                        .text_xs()
+                        .font_family(mono)
+                        .text_size(px(11.))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(label_color)
                         .child(format_duration_ms(item.duration_ms)),
@@ -108,13 +102,11 @@ fn render_bar_row(
         .child(
             div()
                 .w_full()
-                .h(px(6.))
-                .rounded_full()
-                .bg(p.surface_code)
-                .border_1()
-                .border_color(p.border)
+                .h(px(4.))
+                .rounded_sm()
+                .bg(t.border_subtle)
                 .overflow_hidden()
-                .child(div().h_full().w(relative(ratio)).rounded_full().bg(bar_color)),
+                .child(div().h_full().w(relative(ratio)).bg(bar_color)),
         )
 }
 

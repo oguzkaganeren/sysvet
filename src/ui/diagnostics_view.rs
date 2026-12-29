@@ -15,7 +15,7 @@ use crate::i18n;
 use crate::model::{Category, CheckResult, Severity};
 use crate::ui::accordion::render_accordion;
 use crate::ui::cards::render_check_card;
-use crate::ui::theme::{category_icon, palette};
+use crate::ui::theme::{category_icon, mono_font, section_label, theme};
 use crate::ui::{DiagnosticsSubTab, SeverityFilter, SysvetView, boot_chart, history_view, logs_view};
 
 fn cat_section_key(cat: Category) -> &'static str {
@@ -31,7 +31,7 @@ fn cat_section_key(cat: Category) -> &'static str {
 }
 
 pub fn render_diagnostics(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoElement {
-    let p = palette(view.settings.theme);
+    let t = theme(view.settings.theme);
     let s = i18n::tr(view.settings.language);
     let is_arch = view
         .report
@@ -47,13 +47,15 @@ pub fn render_diagnostics(view: &SysvetView, cx: &mut Context<SysvetView>) -> im
         .child(
             h_flex()
                 .p_0p5()
-                .rounded_lg()
-                .bg(p.surface)
+                .rounded_sm()
+                .bg(t.bg_elevated)
                 .border_1()
-                .border_color(p.border)
-                .gap_1()
+                .border_color(t.border_subtle)
+                .gap_0p5()
                 .child({
-                    let b = Button::new("diag-sub-checks").xsmall().label(s.diag_sub_checks);
+                    let b = Button::new("diag-sub-checks")
+                        .xsmall()
+                        .label(s.diag_sub_checks);
                     let b = if view.diagnostics_sub == DiagnosticsSubTab::Checks {
                         b.primary()
                     } else {
@@ -77,7 +79,9 @@ pub fn render_diagnostics(view: &SysvetView, cx: &mut Context<SysvetView>) -> im
                     }))
                 })
                 .child({
-                    let b = Button::new("diag-sub-hist").xsmall().label(s.diag_sub_history);
+                    let b = Button::new("diag-sub-hist")
+                        .xsmall()
+                        .label(s.diag_sub_history);
                     let b = if view.diagnostics_sub == DiagnosticsSubTab::History {
                         b.primary()
                     } else {
@@ -92,7 +96,7 @@ pub fn render_diagnostics(view: &SysvetView, cx: &mut Context<SysvetView>) -> im
         .child(
             h_flex()
                 .items_center()
-                .gap_1p5()
+                .gap_1()
                 .when(is_arch, |el| {
                     el.child(
                         Button::new("diag-arch-news")
@@ -130,14 +134,15 @@ pub fn render_diagnostics(view: &SysvetView, cx: &mut Context<SysvetView>) -> im
     let body = match view.diagnostics_sub {
         DiagnosticsSubTab::Checks => render_checks_tab(view, cx).into_any_element(),
         DiagnosticsSubTab::BootLogs => logs_view::render_logs(view, cx).into_any_element(),
-        DiagnosticsSubTab::History => history_view::render_history(view).into_any_element(),
+        DiagnosticsSubTab::History => history_view::render_history(view, cx).into_any_element(),
     };
 
     v_flex().w_full().gap_3().child(sub_bar).child(body)
 }
 
 fn render_checks_tab(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoElement {
-    let p = palette(view.settings.theme);
+    let t = theme(view.settings.theme);
+    let mono = mono_font(cx);
     let lang = view.settings.language;
     let s = i18n::tr(lang);
     let is_arch = view
@@ -184,11 +189,11 @@ fn render_checks_tab(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl In
                 .child(
                     h_flex()
                         .p_0p5()
-                        .rounded_lg()
-                        .bg(p.surface)
+                        .rounded_sm()
+                        .bg(t.bg_elevated)
                         .border_1()
-                        .border_color(p.border)
-                        .gap_1()
+                        .border_color(t.border_subtle)
+                        .gap_0p5()
                         .child({
                             let btn = Button::new("filter-all").xsmall().label(s.filter_all);
                             let btn = if view.filter == SeverityFilter::All {
@@ -279,38 +284,39 @@ fn render_checks_tab(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl In
         })
         .unwrap_or_default();
 
-    // When searching, show flat results immediately for speed.
+    // When searching, show flat hairline list immediately.
     if !query.is_empty() {
         let mut list = v_flex().w_full().gap_2().child(toolbar);
         if matching_checks.is_empty() {
             list = list.child(
                 div()
                     .w_full()
-                    .py_10()
-                    .rounded_xl()
-                    .bg(p.surface)
+                    .py_8()
+                    .rounded_md()
+                    .bg(t.bg_elevated)
                     .border_1()
-                    .border_color(p.border)
+                    .border_color(t.border_subtle)
                     .text_center()
-                    .text_sm()
-                    .text_color(p.text_muted)
+                    .text_size(px(12.))
+                    .text_color(t.text_muted)
                     .child(s.empty_checks),
             );
         } else {
+            let mut rows = v_flex()
+                .w_full()
+                .rounded_md()
+                .overflow_hidden()
+                .border_1()
+                .border_color(t.border_subtle);
             for (idx, check) in matching_checks.into_iter().enumerate() {
-                list = list.child(render_check_card(view, idx, check, cx));
+                rows = rows.child(render_check_card(view, idx, check, cx));
             }
+            list = list.child(rows);
         }
         return list;
     }
 
-    let mut accordions = v_flex().w_full().gap_2().child(
-        div()
-            .text_xs()
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(p.text_dim)
-            .child(s.diag_hint),
-    );
+    let mut accordions = v_flex().w_full().gap_1p5().child(section_label(s.diag_hint, t));
 
     let mut card_idx = 0usize;
     for cat in categories {
@@ -350,21 +356,26 @@ fn render_checks_tab(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl In
         };
 
         let badge = if fails > 0 {
-            Some((format!("{fails} {}", s.fail_short), p.fail))
+            Some((format!("{fails} {}", s.fail_short), t.danger))
         } else if warns > 0 {
-            Some((format!("{warns} {}", s.warn_short), p.warn))
+            Some((format!("{warns} {}", s.warn_short), t.warning))
         } else {
-            Some((s.diag_cat_healthy.to_string(), p.pass))
+            Some((s.diag_cat_healthy.to_string(), t.success))
         };
 
         let expanded = view.expanded_sections.contains(key);
         let body = expanded.then(|| {
-            let mut col = v_flex().w_full().gap_2();
+            let mut rows = v_flex()
+                .w_full()
+                .rounded_sm()
+                .overflow_hidden()
+                .border_1()
+                .border_color(t.border_subtle);
             for check in cat_checks {
-                col = col.child(render_check_card(view, card_idx, check, cx));
+                rows = rows.child(render_check_card(view, card_idx, check, cx));
                 card_idx += 1;
             }
-            col.into_any_element()
+            rows.into_any_element()
         });
 
         accordions = accordions.child(render_accordion(
@@ -374,7 +385,8 @@ fn render_checks_tab(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl In
             summary,
             badge,
             expanded,
-            p,
+            t,
+            mono.clone(),
             cx.listener(move |view, _, _, cx| view.toggle_section(key, cx)),
             body,
         ));
@@ -391,7 +403,7 @@ fn render_checks_tab(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl In
             first.duration_ms as f64 / 1000.0
         );
         let boot_body = boot_open
-            .then(|| boot_chart::render_boot_chart(view).map(IntoElement::into_any_element))
+            .then(|| boot_chart::render_boot_chart(view, cx).map(IntoElement::into_any_element))
             .flatten();
         accordions = accordions.child(render_accordion(
             "diag-acc-boot-chart",
@@ -400,11 +412,12 @@ fn render_checks_tab(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl In
             summary,
             None,
             boot_open,
-            p,
+            t,
+            mono,
             cx.listener(|view, _, _, cx| view.toggle_section("diag_boot_chart", cx)),
             boot_body,
         ));
     }
 
-    v_flex().w_full().gap_3().child(toolbar).child(accordions)
+    v_flex().w_full().gap_2p5().child(toolbar).child(accordions)
 }

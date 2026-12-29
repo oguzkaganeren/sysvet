@@ -14,10 +14,11 @@ use gpui_kit::{
 use crate::i18n;
 use crate::settings::{Language, NotifyLevel, ThemePreference};
 use crate::ui::SysvetView;
-use crate::ui::theme::palette;
+use crate::ui::theme::{mono_font, section_label, theme};
 
 pub fn render_settings(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoElement {
-    let p = palette(view.settings.theme);
+    let t = theme(view.settings.theme);
+    let mono = mono_font(cx);
     let lang = view.settings.language;
     let s = i18n::tr(lang);
 
@@ -27,245 +28,253 @@ pub fn render_settings(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl 
         .w_full()
         .gap_3()
         .child(
-            div()
-                .text_base()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(p.text)
-                .child(s.settings_title),
-        )
-        .child(
             v_flex()
                 .w_full()
-                .p_4()
-                .gap_4()
-                .rounded_lg()
-                .bg(p.surface)
-                .border_1()
-                .border_color(p.border)
+                .gap_1p5()
+                .child(section_label(s.settings_title, t))
                 .child(
-                    h_flex()
+                    v_flex()
                         .w_full()
-                        .flex_wrap()
-                        .items_center()
-                        .justify_between()
-                        .gap_2()
+                        .rounded_md()
+                        .overflow_hidden()
+                        .bg(t.bg_surface)
+                        .border_1()
+                        .border_color(t.border_subtle)
                         .child(
-                            v_flex()
-                                .gap_0p5()
+                            h_flex()
+                                .w_full()
+                                .flex_wrap()
+                                .px_3()
+                                .py_2p5()
+                                .items_center()
+                                .justify_between()
+                                .gap_2()
+                                .border_b_1()
+                                .border_color(t.border_subtle)
                                 .child(
-                                    div()
-                                        .text_sm()
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .text_color(p.text)
-                                        .child(s.settings_language),
+                                    v_flex()
+                                        .gap_0p5()
+                                        .child(
+                                            div()
+                                                .text_size(px(12.))
+                                                .font_weight(FontWeight::MEDIUM)
+                                                .text_color(t.text_primary)
+                                                .child(s.settings_language),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_size(px(11.))
+                                                .text_color(t.text_muted)
+                                                .child(s.settings_language_desc),
+                                        ),
                                 )
                                 .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(p.text_muted)
-                                        .child(s.settings_language_desc),
+                                    h_flex()
+                                        .p_0p5()
+                                        .rounded_sm()
+                                        .bg(t.bg_elevated)
+                                        .border_1()
+                                        .border_color(t.border_subtle)
+                                        .gap_0p5()
+                                        .child({
+                                            let btn = Button::new("lang-en").xsmall().label("English");
+                                            let btn = if lang == Language::En {
+                                                btn.primary()
+                                            } else {
+                                                btn.ghost()
+                                            };
+                                            btn.on_click(cx.listener(|view, _, _, cx| {
+                                                view.set_language(Language::En, cx);
+                                            }))
+                                        })
+                                        .child({
+                                            let btn = Button::new("lang-tr").xsmall().label("Türkçe");
+                                            let btn = if lang == Language::Tr {
+                                                btn.primary()
+                                            } else {
+                                                btn.ghost()
+                                            };
+                                            btn.on_click(cx.listener(|view, _, _, cx| {
+                                                view.set_language(Language::Tr, cx);
+                                            }))
+                                        }),
                                 ),
                         )
                         .child(
                             h_flex()
-                                .p_0p5()
-                                .rounded_lg()
-                                .bg(p.surface_code)
-                                .border_1()
-                                .border_color(p.border)
-                                .gap_1()
-                                .child({
-                                    let btn = Button::new("lang-en").small().label("English");
-                                    let btn = if lang == Language::En {
-                                        btn.primary()
-                                    } else {
-                                        btn.ghost()
-                                    };
-                                    btn.on_click(cx.listener(|view, _, _, cx| {
-                                        view.set_language(Language::En, cx);
-                                    }))
-                                })
-                                .child({
-                                    let btn = Button::new("lang-tr").small().label("Türkçe");
-                                    let btn = if lang == Language::Tr {
-                                        btn.primary()
-                                    } else {
-                                        btn.ghost()
-                                    };
-                                    btn.on_click(cx.listener(|view, _, _, cx| {
-                                        view.set_language(Language::Tr, cx);
-                                    }))
-                                }),
-                        ),
-                )
-                .child(div().w_full().h(px(1.)).bg(p.border))
-                .child(
-                    h_flex()
-                        .w_full()
-                        .flex_wrap()
-                        .items_center()
-                        .justify_between()
-                        .gap_2()
-                        .child(
-                            v_flex()
-                                .gap_0p5()
+                                .w_full()
+                                .flex_wrap()
+                                .px_3()
+                                .py_2p5()
+                                .items_center()
+                                .justify_between()
+                                .gap_2()
+                                .border_b_1()
+                                .border_color(t.border_subtle)
                                 .child(
-                                    div()
-                                        .text_sm()
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .text_color(p.text)
-                                        .child(s.settings_theme),
+                                    v_flex()
+                                        .gap_0p5()
+                                        .child(
+                                            div()
+                                                .text_size(px(12.))
+                                                .font_weight(FontWeight::MEDIUM)
+                                                .text_color(t.text_primary)
+                                                .child(s.settings_theme),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_size(px(11.))
+                                                .text_color(t.text_muted)
+                                                .child(s.settings_theme_desc),
+                                        ),
                                 )
                                 .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(p.text_muted)
-                                        .child(s.settings_theme_desc),
+                                    h_flex()
+                                        .p_0p5()
+                                        .rounded_sm()
+                                        .bg(t.bg_elevated)
+                                        .border_1()
+                                        .border_color(t.border_subtle)
+                                        .gap_0p5()
+                                        .child({
+                                            let btn = Button::new("theme-dark")
+                                                .xsmall()
+                                                .icon(IconName::Moon)
+                                                .label(s.theme_dark);
+                                            let btn = if view.settings.theme == ThemePreference::Dark
+                                            {
+                                                btn.primary()
+                                            } else {
+                                                btn.ghost()
+                                            };
+                                            btn.on_click(cx.listener(|view, _, window, cx| {
+                                                view.set_theme(ThemePreference::Dark, window, cx);
+                                            }))
+                                        })
+                                        .child({
+                                            let btn = Button::new("theme-light")
+                                                .xsmall()
+                                                .icon(IconName::Sun)
+                                                .label(s.theme_light);
+                                            let btn =
+                                                if view.settings.theme == ThemePreference::Light {
+                                                    btn.primary()
+                                                } else {
+                                                    btn.ghost()
+                                                };
+                                            btn.on_click(cx.listener(|view, _, window, cx| {
+                                                view.set_theme(ThemePreference::Light, window, cx);
+                                            }))
+                                        }),
                                 ),
                         )
                         .child(
                             h_flex()
-                                .p_0p5()
-                                .rounded_lg()
-                                .bg(p.surface_code)
-                                .border_1()
-                                .border_color(p.border)
-                                .gap_1()
-                                .child({
-                                    let btn = Button::new("theme-dark")
-                                        .small()
-                                        .icon(IconName::Moon)
-                                        .label(s.theme_dark);
-                                    let btn = if view.settings.theme == ThemePreference::Dark {
-                                        btn.primary()
-                                    } else {
-                                        btn.ghost()
-                                    };
-                                    btn.on_click(cx.listener(|view, _, window, cx| {
-                                        view.set_theme(ThemePreference::Dark, window, cx);
-                                    }))
-                                })
-                                .child({
-                                    let btn = Button::new("theme-light")
-                                        .small()
-                                        .icon(IconName::Sun)
-                                        .label(s.theme_light);
-                                    let btn = if view.settings.theme == ThemePreference::Light {
-                                        btn.primary()
-                                    } else {
-                                        btn.ghost()
-                                    };
-                                    btn.on_click(cx.listener(|view, _, window, cx| {
-                                        view.set_theme(ThemePreference::Light, window, cx);
-                                    }))
-                                }),
-                        ),
-                )
-                .child(div().w_full().h(px(1.)).bg(p.border))
-                .child(
-                    h_flex()
-                        .w_full()
-                        .flex_wrap()
-                        .items_center()
-                        .justify_between()
-                        .gap_2()
-                        .child(
-                            v_flex()
-                                .gap_0p5()
+                                .w_full()
+                                .flex_wrap()
+                                .px_3()
+                                .py_2p5()
+                                .items_center()
+                                .justify_between()
+                                .gap_2()
+                                .border_b_1()
+                                .border_color(t.border_subtle)
                                 .child(
-                                    div()
-                                        .text_sm()
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .text_color(p.text)
-                                        .child(s.settings_autostart),
+                                    v_flex()
+                                        .gap_0p5()
+                                        .child(
+                                            div()
+                                                .text_size(px(12.))
+                                                .font_weight(FontWeight::MEDIUM)
+                                                .text_color(t.text_primary)
+                                                .child(s.settings_autostart),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_size(px(11.))
+                                                .text_color(t.text_muted)
+                                                .child(s.settings_autostart_desc),
+                                        ),
                                 )
                                 .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(p.text_muted)
-                                        .child(s.settings_autostart_desc),
+                                    Switch::new("autostart-switch")
+                                        .checked(view.settings.check_on_login)
+                                        .on_click(cx.listener(|view, checked: &bool, window, cx| {
+                                            view.set_autostart(*checked, window, cx);
+                                        })),
                                 ),
                         )
                         .child(
-                            Switch::new("autostart-switch")
-                                .checked(view.settings.check_on_login)
-                                .on_click(cx.listener(|view, checked: &bool, window, cx| {
-                                    view.set_autostart(*checked, window, cx);
-                                })),
-                        ),
-                )
-                .child(div().w_full().h(px(1.)).bg(p.border))
-                .child(
-                    h_flex()
-                        .w_full()
-                        .flex_wrap()
-                        .items_center()
-                        .justify_between()
-                        .gap_2()
-                        .child(
-                            v_flex()
-                                .gap_0p5()
+                            h_flex()
+                                .w_full()
+                                .flex_wrap()
+                                .px_3()
+                                .py_2p5()
+                                .items_center()
+                                .justify_between()
+                                .gap_2()
                                 .child(
-                                    div()
-                                        .text_sm()
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .text_color(p.text)
-                                        .child(s.settings_notify_level),
+                                    v_flex()
+                                        .gap_0p5()
+                                        .child(
+                                            div()
+                                                .text_size(px(12.))
+                                                .font_weight(FontWeight::MEDIUM)
+                                                .text_color(t.text_primary)
+                                                .child(s.settings_notify_level),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_size(px(11.))
+                                                .text_color(t.text_muted)
+                                                .child(s.settings_notify_desc),
+                                        ),
                                 )
                                 .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(p.text_muted)
-                                        .child(s.settings_notify_desc),
+                                    h_flex()
+                                        .p_0p5()
+                                        .rounded_sm()
+                                        .bg(t.bg_elevated)
+                                        .border_1()
+                                        .border_color(t.border_subtle)
+                                        .flex_wrap()
+                                        .gap_0p5()
+                                        .children(
+                                            [
+                                                NotifyLevel::RegressionsOnly,
+                                                NotifyLevel::WarningsAndErrors,
+                                                NotifyLevel::ErrorsOnly,
+                                            ]
+                                            .into_iter()
+                                            .enumerate()
+                                            .map(|(idx, level)| {
+                                                let btn = Button::new(("notify-level", idx))
+                                                    .xsmall()
+                                                    .label(i18n::notify_level_label(lang, level));
+                                                let btn = if view.settings.notify_level == level {
+                                                    btn.primary()
+                                                } else {
+                                                    btn.ghost()
+                                                };
+                                                btn.on_click(cx.listener(move |view, _, _, cx| {
+                                                    view.set_notify_level(level, cx);
+                                                }))
+                                            }),
+                                        ),
                                 ),
-                        )
-                        .child(
-                            h_flex().flex_wrap().gap_1p5().children(
-                                [
-                                    NotifyLevel::RegressionsOnly,
-                                    NotifyLevel::WarningsAndErrors,
-                                    NotifyLevel::ErrorsOnly,
-                                ]
-                                .into_iter()
-                                .enumerate()
-                                .map(|(idx, level)| {
-                                    let btn = Button::new(("notify-level", idx))
-                                        .xsmall()
-                                        .label(i18n::notify_level_label(lang, level));
-                                    let btn = if view.settings.notify_level == level {
-                                        btn.primary()
-                                    } else {
-                                        btn.ghost()
-                                    };
-                                    btn.on_click(cx.listener(move |view, _, _, cx| {
-                                        view.set_notify_level(level, cx);
-                                    }))
-                                }),
-                            ),
                         ),
                 ),
         )
         .child(
             v_flex()
                 .w_full()
-                .p_4()
-                .gap_2p5()
-                .rounded_lg()
-                .bg(p.surface)
-                .border_1()
-                .border_color(p.border)
+                .gap_1p5()
                 .child(
                     h_flex()
                         .w_full()
                         .items_center()
                         .justify_between()
-                        .child(
-                            div()
-                                .text_sm()
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(p.text)
-                                .child(s.settings_ignored_title),
-                        )
+                        .child(section_label(s.settings_ignored_title, t))
                         .when(!ignored.is_empty(), |el| {
                             el.child(
                                 Button::new("clear-ignored-btn")
@@ -278,28 +287,59 @@ pub fn render_settings(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl 
                             )
                         }),
                 )
-                .child(if ignored.is_empty() {
+                .child(
                     div()
-                        .text_xs()
-                        .text_color(p.text_muted)
-                        .child(s.settings_ignored_empty)
-                        .into_any_element()
-                } else {
-                    h_flex()
                         .w_full()
-                        .flex_wrap()
-                        .gap_1p5()
-                        .children(ignored.into_iter().enumerate().map(|(idx, id)| {
-                            let id_restore = id.clone();
-                            Button::new(("restore-ignored", idx))
-                                .xsmall()
-                                .ghost()
-                                .label(format!("{id} ×"))
-                                .on_click(cx.listener(move |view, _, _, cx| {
-                                    view.toggle_ignore(&id_restore, cx);
+                        .px_3()
+                        .py_2p5()
+                        .rounded_md()
+                        .bg(t.bg_surface)
+                        .border_1()
+                        .border_color(t.border_subtle)
+                        .child(if ignored.is_empty() {
+                            div()
+                                .text_size(px(11.))
+                                .text_color(t.text_muted)
+                                .child(s.settings_ignored_empty)
+                                .into_any_element()
+                        } else {
+                            h_flex()
+                                .w_full()
+                                .flex_wrap()
+                                .gap_1p5()
+                                .children(ignored.into_iter().enumerate().map(|(idx, id)| {
+                                    let id_restore = id.clone();
+                                    h_flex()
+                                        .id(("restore-ignored", idx))
+                                        .px_2()
+                                        .py_0p5()
+                                        .rounded_sm()
+                                        .cursor_pointer()
+                                        .bg(t.bg_elevated)
+                                        .border_1()
+                                        .border_color(t.border_subtle)
+                                        .hover(move |st| st.bg(t.bg_hover))
+                                        .items_center()
+                                        .gap_1p5()
+                                        .on_click(cx.listener(move |view, _, _, cx| {
+                                            view.toggle_ignore(&id_restore, cx);
+                                        }))
+                                        .child(
+                                            div()
+                                                .font_family(mono.clone())
+                                                .text_size(px(11.))
+                                                .text_color(t.text_secondary)
+                                                .child(id),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_size(px(11.))
+                                                .text_color(t.text_muted)
+                                                .child("×"),
+                                        )
                                 }))
-                        }))
-                        .into_any_element()
-                }),
+                                .into_any_element()
+                        }),
+                ),
         )
 }

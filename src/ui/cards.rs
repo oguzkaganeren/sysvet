@@ -16,19 +16,21 @@ use crate::model::CheckResult;
 use crate::runner::{CommandStep, TaskSpec};
 use crate::ui::RefreshTarget;
 use crate::ui::SysvetView;
-use crate::ui::theme::{palette, severity_color};
+use crate::ui::theme::{mono_font, pill_badge, severity_color, theme};
 
+/// Renders a flat, hairline-separated check row inside a structured list panel.
 pub fn render_check_card(
     view: &SysvetView,
     idx: usize,
     check: &CheckResult,
     cx: &mut Context<SysvetView>,
 ) -> impl IntoElement {
-    let p = palette(view.settings.theme);
+    let t = theme(view.settings.theme);
+    let mono = mono_font(cx);
     let lang = view.settings.language;
     let s = i18n::tr(lang);
 
-    let accent = severity_color(p, check.severity);
+    let accent = severity_color(t, check.severity);
     let ignored = view.settings.is_ignored(&check.id);
     let expanded = view.expanded_cards.contains(&check.id);
     let has_expandable = check.fix_hint.is_some() || check.details.is_some();
@@ -40,16 +42,22 @@ pub fn render_check_card(
     let mut body = v_flex()
         .flex_1()
         .min_w_0()
-        .p_2p5()
-        .gap_1p5()
         .child(
             h_flex()
                 .id(("card-header", idx))
                 .w_full()
+                .px_3()
+                .py_2()
                 .cursor_pointer()
                 .items_center()
                 .justify_between()
                 .gap_2()
+                .bg(if expanded {
+                    t.bg_elevated
+                } else {
+                    gpui_kit::transparent_black()
+                })
+                .hover(move |st| st.bg(t.bg_hover))
                 .on_click(cx.listener(move |view, _, _, cx| {
                     view.toggle_expanded(&check_id_row, cx);
                 }))
@@ -63,24 +71,20 @@ pub fn render_check_card(
                                 .flex_wrap()
                                 .items_center()
                                 .gap_2()
+                                .child(pill_badge(
+                                    i18n::severity_label(lang, check.severity),
+                                    if ignored { t.text_muted } else { accent },
+                                    Some(mono.clone()),
+                                ))
                                 .child(
                                     div()
-                                        .px_1p5()
-                                        .py_0p5()
-                                        .rounded_sm()
-                                        .bg(accent.opacity(0.14))
-                                        .border_1()
-                                        .border_color(accent.opacity(0.32))
-                                        .text_color(accent)
-                                        .text_xs()
-                                        .font_weight(FontWeight::BOLD)
-                                        .child(i18n::severity_label(lang, check.severity)),
-                                )
-                                .child(
-                                    div()
-                                        .text_sm()
+                                        .text_size(px(12.))
                                         .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(if ignored { p.text_dim } else { p.text })
+                                        .text_color(if ignored {
+                                            t.text_muted
+                                        } else {
+                                            t.text_primary
+                                        })
                                         .child(i18n::localize_check_title(
                                             lang,
                                             &check.id,
@@ -91,13 +95,14 @@ pub fn render_check_card(
                         )
                         .child(
                             div()
-                                .text_xs()
-                                .text_color(p.text_muted)
+                                .text_size(px(11.))
+                                .text_color(t.text_secondary)
                                 .child(check.summary.clone()),
                         ),
                 )
                 .child(
                     h_flex()
+                        .flex_shrink_0()
                         .items_center()
                         .gap_1()
                         .when(has_expandable, |el| {
@@ -107,33 +112,48 @@ pub fn render_check_card(
                                 } else {
                                     IconName::ChevronDown
                                 })
-                                .size(px(14.))
-                                .text_color(p.text_dim),
+                                .size(px(13.))
+                                .text_color(t.text_muted),
                             )
                         }),
                 ),
         );
 
     if expanded {
+        let mut details_col = v_flex()
+            .w_full()
+            .px_3()
+            .py_2p5()
+            .gap_2()
+            .bg(t.bg_elevated)
+            .border_t_1()
+            .border_color(t.border_subtle);
+
         if let Some(hint) = &check.fix_hint {
             let cmd_opt = check.fix_command.clone();
             let title_for_task = check.title.clone();
-            body = body.child(
+            let mono_cmd = mono.clone();
+            details_col = details_col.child(
                 v_flex()
                     .w_full()
-                    .mt_1()
-                    .p_2p5()
+                    .p_2()
                     .gap_1p5()
-                    .rounded_lg()
-                    .bg(p.surface_code)
+                    .rounded_sm()
+                    .bg(t.bg_base)
                     .border_1()
-                    .border_color(p.border)
-                    .child(div().text_xs().text_color(p.text).child(hint.clone()))
+                    .border_color(t.border_subtle)
+                    .child(
+                        div()
+                            .text_size(px(11.))
+                            .text_color(t.text_primary)
+                            .child(hint.clone()),
+                    )
                     .when_some(cmd_opt, |el, cmd| {
                         let cmd_copy = cmd.clone();
                         let cmd_term = cmd.clone();
                         let cmd_app = cmd.clone();
-                        let is_interactive = cmd.contains("pacdiff") || cmd.contains("nano") || cmd.contains("vim");
+                        let is_interactive =
+                            cmd.contains("pacdiff") || cmd.contains("nano") || cmd.contains("vim");
                         let needs_root = cmd.trim_start().starts_with("sudo ");
                         let stripped_cmd = cmd
                             .trim_start()
@@ -147,24 +167,36 @@ pub fn render_check_card(
                                 .items_center()
                                 .justify_between()
                                 .gap_2()
-                                .pt_1()
+                                .pt_1p5()
                                 .border_t_1()
-                                .border_color(p.border)
+                                .border_color(t.border_subtle)
                                 .child(
                                     h_flex()
+                                        .flex_1()
+                                        .min_w_0()
                                         .items_center()
                                         .gap_1p5()
                                         .child(
                                             div()
-                                                .text_xs()
+                                                .font_family(mono_cmd.clone())
+                                                .text_size(px(11.))
                                                 .font_weight(FontWeight::BOLD)
-                                                .text_color(p.pass)
+                                                .text_color(t.success)
                                                 .child("$"),
                                         )
-                                        .child(div().text_xs().text_color(p.accent).child(cmd_app)),
+                                        .child(
+                                            div()
+                                                .flex_1()
+                                                .min_w_0()
+                                                .font_family(mono_cmd)
+                                                .text_size(px(11.))
+                                                .text_color(t.accent)
+                                                .child(cmd_app),
+                                        ),
                                 )
                                 .child(
                                     h_flex()
+                                        .flex_shrink_0()
                                         .items_center()
                                         .gap_1()
                                         .when(!is_interactive, |row| {
@@ -231,59 +263,76 @@ pub fn render_check_card(
 
         if let Some(details) = &check.details {
             let log_lines: Vec<String> = details.lines().map(str::to_string).collect();
-            body = body.child(
+            let mono_log = mono.clone();
+            details_col = details_col.child(
                 div()
                     .id(("details-scroll", idx))
                     .w_full()
                     .max_h(px(220.))
                     .overflow_y_scrollbar()
-                    .p_2p5()
-                    .rounded_lg()
-                    .bg(p.surface_code)
+                    .p_2()
+                    .rounded_sm()
+                    .bg(t.bg_base)
                     .border_1()
-                    .border_color(p.border)
+                    .border_color(t.border_subtle)
                     .child(v_flex().w_full().gap_0p5().children(log_lines.into_iter().map(
-                        |line| {
+                        move |line| {
                             let line_color = if line.starts_with("[CRITICAL]") {
-                                p.fail
+                                t.danger
                             } else {
-                                p.text_muted
+                                t.text_secondary
                             };
-                            div().text_xs().text_color(line_color).child(line)
+                            div()
+                                .font_family(mono_log.clone())
+                                .text_size(px(11.))
+                                .text_color(line_color)
+                                .child(line)
                         },
                     ))),
             );
         }
 
-        body = body.child(
-            h_flex().w_full().justify_end().child(
-                Button::new(("ignore-card", idx))
-                    .xsmall()
-                    .ghost()
-                    .label(if ignored {
-                        s.restore_check
-                    } else {
-                        s.ignore_check
-                    })
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        view.toggle_ignore(&check_id_ignore, cx);
-                    })),
-            ),
+        details_col = details_col.child(
+            h_flex()
+                .w_full()
+                .items_center()
+                .justify_between()
+                .child(
+                    div()
+                        .font_family(mono)
+                        .text_size(px(10.))
+                        .text_color(t.text_muted)
+                        .child(check.id.clone()),
+                )
+                .child(
+                    Button::new(("ignore-card", idx))
+                        .xsmall()
+                        .ghost()
+                        .label(if ignored {
+                            s.restore_check
+                        } else {
+                            s.ignore_check
+                        })
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            view.toggle_ignore(&check_id_ignore, cx);
+                        })),
+                ),
         );
+
+        body = body.child(details_col);
     }
 
     h_flex()
         .w_full()
-        .rounded_lg()
-        .overflow_hidden()
-        .bg(p.surface)
-        .border_1()
-        .border_color(p.border)
+        .border_b_1()
+        .border_color(t.border_subtle)
+        .bg(t.bg_surface)
         .child(
             div()
-                .w(px(3.))
+                .w(px(2.))
+                .flex_shrink_0()
                 .h_full()
-                .bg(if ignored { p.border_strong } else { accent }),
+                .bg(if ignored { t.border_strong } else { accent }),
         )
         .child(body)
 }

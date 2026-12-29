@@ -1,99 +1,212 @@
-use gpui_kit::{Hsla, assets::IconName, rgb};
+use gpui_kit::{
+    App, Hsla, IntoElement, ParentElement as _, SharedString, Styled as _, Window,
+    assets::IconName,
+    component::{Theme as GpuiTheme, ThemeMode, h_flex},
+    div, px, rgb,
+};
 
 use crate::model::{Category, Severity};
 use crate::settings::ThemePreference;
 
-#[derive(Clone, Copy)]
-pub struct Palette {
-    pub canvas: Hsla,
-    pub sidebar: Hsla,
-    pub surface: Hsla,
-    pub surface_code: Hsla,
-    pub border: Hsla,
+/// Centralized semantic design tokens following Profile A: Technical Precision.
+#[derive(Clone, Copy, Debug)]
+pub struct Theme {
+    // Surfaces (4-level desktop elevation hierarchy)
+    pub bg_base: Hsla,
+    pub bg_surface: Hsla,
+    pub bg_elevated: Hsla,
+    pub bg_hover: Hsla,
+    pub bg_selected: Hsla,
+
+    // Borders
+    pub border_subtle: Hsla,
     pub border_strong: Hsla,
-    pub text: Hsla,
+
+    // Text
+    pub text_primary: Hsla,
+    pub text_secondary: Hsla,
     pub text_muted: Hsla,
-    pub text_dim: Hsla,
+
+    // Semantic Accents (single primary accent + semantic status)
     pub accent: Hsla,
-    pub pass: Hsla,
-    pub info: Hsla,
-    pub warn: Hsla,
-    pub fail: Hsla,
+    pub accent_hover: Hsla,
+    pub success: Hsla,
+    pub warning: Hsla,
+    pub danger: Hsla,
 }
 
-pub fn palette(theme: ThemePreference) -> Palette {
-    match theme {
-        ThemePreference::Dark => Palette {
-            canvas: rgb(0x09090b).into(),
-            sidebar: rgb(0x0e0e11).into(),
-            surface: rgb(0x141418).into(),
-            surface_code: rgb(0x0c0c0f).into(),
-            border: rgb(0x23232a).into(),
-            border_strong: rgb(0x32323c).into(),
-            text: rgb(0xfafafa).into(),
-            text_muted: rgb(0xa1a1aa).into(),
-            text_dim: rgb(0x71717a).into(),
-            accent: rgb(0x38bdf8).into(),
-            pass: rgb(0x22c55e).into(),
-            info: rgb(0x60a5fa).into(),
-            warn: rgb(0xf59e0b).into(),
-            fail: rgb(0xf43f5e).into(),
+pub fn theme(pref: ThemePreference) -> Theme {
+    match pref {
+        ThemePreference::Dark => Theme {
+            bg_base: rgb(0x111214).into(),
+            bg_surface: rgb(0x18191c).into(),
+            bg_elevated: rgb(0x202226).into(),
+            bg_hover: rgb(0x26292f).into(),
+            bg_selected: rgb(0x2b2f37).into(),
+            border_subtle: rgb(0x2a2d32).into(),
+            border_strong: rgb(0x3a3e47).into(),
+            text_primary: rgb(0xeceef2).into(),
+            text_secondary: rgb(0xa6abb6).into(),
+            text_muted: rgb(0x727885).into(),
+            accent: rgb(0x3b82f6).into(),
+            accent_hover: rgb(0x2563eb).into(),
+            success: rgb(0x22c55e).into(),
+            warning: rgb(0xe5a00d).into(),
+            danger: rgb(0xef4444).into(),
         },
-        ThemePreference::Light => Palette {
-            canvas: rgb(0xf8f9fb).into(),
-            sidebar: rgb(0xf1f3f6).into(),
-            surface: rgb(0xffffff).into(),
-            surface_code: rgb(0xf1f5f9).into(),
-            border: rgb(0xe4e7ec).into(),
-            border_strong: rgb(0xcbd5e1).into(),
-            text: rgb(0x0f172a).into(),
-            text_muted: rgb(0x475569).into(),
-            text_dim: rgb(0x64748b).into(),
-            accent: rgb(0x0284c7).into(),
-            pass: rgb(0x16a34a).into(),
-            info: rgb(0x2563eb).into(),
-            warn: rgb(0xd97706).into(),
-            fail: rgb(0xe11d48).into(),
+        ThemePreference::Light => Theme {
+            bg_base: rgb(0xf2f3f5).into(),
+            bg_surface: rgb(0xffffff).into(),
+            bg_elevated: rgb(0xf7f8fa).into(),
+            bg_hover: rgb(0xeceef2).into(),
+            bg_selected: rgb(0xe4e8f0).into(),
+            border_subtle: rgb(0xdfe2e8).into(),
+            border_strong: rgb(0xc6cbd4).into(),
+            text_primary: rgb(0x111317).into(),
+            text_secondary: rgb(0x4b5160).into(),
+            text_muted: rgb(0x737a8a).into(),
+            accent: rgb(0x2563eb).into(),
+            accent_hover: rgb(0x1d4ed8).into(),
+            success: rgb(0x16a34a).into(),
+            warning: rgb(0xd97706).into(),
+            danger: rgb(0xdc2626).into(),
         },
     }
 }
 
-pub fn severity_color(p: Palette, severity: Severity) -> Hsla {
+/// Syncs `gpui-kit`'s global component theme with our Technical Precision tokens.
+pub fn sync_gpui_theme(pref: ThemePreference, window: Option<&mut Window>, cx: &mut App) {
+    let mode = match pref {
+        ThemePreference::Dark => ThemeMode::Dark,
+        ThemePreference::Light => ThemeMode::Light,
+    };
+    GpuiTheme::change(mode, window, cx);
+
+    let t = theme(pref);
+    let gt = GpuiTheme::global_mut(cx);
+    gt.radius = px(4.);
+    gt.radius_lg = px(6.);
+    gt.shadow = false;
+    gt.colors.background = t.bg_surface;
+    gt.colors.border = t.border_subtle;
+    gt.colors.primary = t.accent;
+    gt.colors.primary_hover = t.accent_hover;
+    gt.colors.primary_active = t.accent_hover;
+    gt.colors.button_primary = t.accent;
+    gt.colors.button_primary_hover = t.accent_hover;
+    gt.colors.button_primary_active = t.accent_hover;
+    gt.colors.ring = t.accent;
+    gt.colors.accent = t.bg_hover;
+    gt.colors.accent_foreground = t.text_primary;
+    gt.colors.secondary = t.bg_elevated;
+    gt.colors.secondary_hover = t.bg_hover;
+    gt.colors.secondary_foreground = t.text_primary;
+    gt.colors.muted = t.bg_elevated;
+    gt.colors.muted_foreground = t.text_muted;
+    gt.colors.sidebar = t.bg_base;
+    gt.colors.sidebar_border = t.border_subtle;
+    gt.colors.sidebar_foreground = t.text_secondary;
+    gt.colors.danger = t.danger;
+    gt.colors.success = t.success;
+    gt.colors.warning = t.warning;
+}
+
+/// Returns the safely-resolved system monospace font family from `gpui-kit`.
+pub fn mono_font(cx: &App) -> SharedString {
+    GpuiTheme::global(cx).mono_font_family.clone()
+}
+
+/// Compact keyboard shortcut hint badge (`Ctrl+R`, `Esc`, `1-7`, etc.).
+pub fn kbd_badge(label: &'static str, t: Theme, mono: SharedString) -> impl IntoElement {
+    div()
+        .px_1()
+        .py(px(1.))
+        .rounded_sm()
+        .bg(t.bg_elevated)
+        .border_1()
+        .border_color(t.border_subtle)
+        .font_family(mono)
+        .text_size(px(10.))
+        .text_color(t.text_muted)
+        .child(label)
+}
+
+/// Crisp 6px status LED dot.
+pub fn status_led(color: Hsla) -> impl IntoElement {
+    div()
+        .size(px(6.))
+        .flex_shrink_0()
+        .rounded_full()
+        .bg(color)
+}
+
+/// Subtle uppercase tracked section header label (`10px` Medium).
+pub fn section_label(label: impl Into<SharedString>, t: Theme) -> impl IntoElement {
+    div()
+        .text_size(px(10.))
+        .font_weight(gpui_kit::FontWeight::MEDIUM)
+        .text_color(t.text_muted)
+        .child(label.into().to_uppercase())
+}
+
+/// Compact tabular badge (`10px` Medium, `rounded_sm()`).
+pub fn pill_badge(
+    label: impl Into<SharedString>,
+    color: Hsla,
+    mono: Option<SharedString>,
+) -> impl IntoElement {
+    let mut el = h_flex()
+        .px_1p5()
+        .py(px(1.))
+        .rounded_sm()
+        .bg(color.opacity(0.14))
+        .border_1()
+        .border_color(color.opacity(0.28))
+        .text_size(px(10.))
+        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+        .text_color(color);
+    if let Some(m) = mono {
+        el = el.font_family(m);
+    }
+    el.child(label.into())
+}
+
+pub fn severity_color(t: Theme, severity: Severity) -> Hsla {
     match severity {
-        Severity::Fail => p.fail,
-        Severity::Warn => p.warn,
-        Severity::Info => p.info,
-        Severity::Pass => p.pass,
+        Severity::Fail => t.danger,
+        Severity::Warn => t.warning,
+        Severity::Info => t.accent,
+        Severity::Pass => t.success,
     }
 }
 
-pub fn score_color(score: u8, p: Palette) -> Hsla {
+pub fn score_color(score: u8, t: Theme) -> Hsla {
     if score >= 85 {
-        p.pass
+        t.success
     } else if score >= 60 {
-        p.warn
+        t.warning
     } else {
-        p.fail
+        t.danger
     }
 }
 
-pub fn temp_color(temp_c: f32, p: Palette) -> Hsla {
+pub fn temp_color(temp_c: f32, t: Theme) -> Hsla {
     if temp_c >= 82.0 {
-        p.fail
+        t.danger
     } else if temp_c >= 66.0 {
-        p.warn
+        t.warning
     } else {
-        p.pass
+        t.success
     }
 }
 
-pub fn usage_color(pct: f32, p: Palette) -> Hsla {
+pub fn usage_color(pct: f32, t: Theme) -> Hsla {
     if pct >= 90.0 {
-        p.fail
+        t.danger
     } else if pct >= 75.0 {
-        p.warn
+        t.warning
     } else {
-        p.accent
+        t.accent
     }
 }
 

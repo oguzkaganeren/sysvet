@@ -10,10 +10,11 @@ use gpui_kit::{
 
 use crate::i18n;
 use crate::ui::SysvetView;
-use crate::ui::theme::palette;
+use crate::ui::theme::{mono_font, theme};
 
 pub fn render_logs(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoElement {
-    let p = palette(view.settings.theme);
+    let t = theme(view.settings.theme);
+    let mono = mono_font(cx);
     let s = i18n::tr(view.settings.language);
 
     let benign_total = view.boot_logs.iter().filter(|e| e.is_benign).count();
@@ -70,29 +71,29 @@ pub fn render_logs(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl Into
         div()
             .w_full()
             .p_6()
-            .rounded_lg()
-            .bg(p.surface)
+            .rounded_md()
+            .bg(t.bg_elevated)
             .border_1()
-            .border_color(p.border)
+            .border_color(t.border_subtle)
             .text_center()
-            .text_xs()
-            .text_color(p.text_muted)
+            .text_size(px(11.))
+            .text_color(t.text_muted)
             .child(s.logs_empty)
             .into_any_element()
     } else {
         v_flex()
             .w_full()
-            .p_3()
-            .gap_1p5()
-            .rounded_lg()
-            .bg(p.surface_code)
+            .p_2p5()
+            .gap_1()
+            .rounded_md()
+            .bg(t.bg_base)
             .border_1()
-            .border_color(p.border)
+            .border_color(t.border_subtle)
             .children(visible.into_iter().map(|entry| {
                 let (tag_color, msg_color) = match entry.level {
-                    "CRITICAL" => (p.fail, p.text),
-                    "ERROR" => (p.warn, p.text_muted),
-                    _ => (p.text_dim, p.text_dim),
+                    "CRITICAL" => (t.danger, t.text_primary),
+                    "ERROR" => (t.warning, t.text_secondary),
+                    _ => (t.text_muted, t.text_muted),
                 };
                 let text = if entry.count > 1 {
                     format!("(x{}) {}", entry.count, entry.message)
@@ -107,15 +108,24 @@ pub fn render_logs(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl Into
                         div()
                             .w(px(64.))
                             .flex_shrink_0()
-                            .text_xs()
+                            .font_family(mono.clone())
+                            .text_size(px(11.))
                             .font_weight(FontWeight::BOLD)
                             .text_color(tag_color)
                             .child(entry.level),
                     )
-                    .child(div().flex_1().min_w_0().text_xs().text_color(msg_color).child(text))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .font_family(mono.clone())
+                            .text_size(px(11.))
+                            .text_color(msg_color)
+                            .child(text),
+                    )
             }))
             .into_any_element()
     };
 
-    v_flex().w_full().gap_2p5().child(toolbar).child(body)
+    v_flex().w_full().gap_2().child(toolbar).child(body)
 }

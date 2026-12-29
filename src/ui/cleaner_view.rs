@@ -17,23 +17,29 @@ use gpui_kit::{
 use crate::cleaner::{self, CleanupItem, format_kib, format_mb};
 use crate::i18n;
 use crate::ui::accordion::render_accordion;
-use crate::ui::theme::palette;
+use crate::ui::theme::{Theme, mono_font, pill_badge, section_label, theme};
 use crate::ui::{RefreshTarget, SysvetView};
 
 const ORPHANS_PREVIEW_LIMIT: usize = 20;
 
 pub fn render_cleaner(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoElement {
-    let p = palette(view.settings.theme);
+    let t = theme(view.settings.theme);
+    let mono = mono_font(cx);
     let s = i18n::tr(view.settings.language);
 
     let Some(cln) = &view.cleaner else {
         return v_flex()
             .w_full()
-            .py_12()
+            .py_10()
             .items_center()
             .gap_2()
-            .child(Icon::new(IconName::RefreshCw).size(px(22.)).text_color(p.accent))
-            .child(div().text_sm().text_color(p.text_muted).child(s.scanning));
+            .child(Icon::new(IconName::RefreshCw).size(px(18.)).text_color(t.accent))
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(t.text_muted)
+                    .child(s.scanning),
+            );
     };
 
     let all_items: Vec<&CleanupItem> = cln
@@ -76,18 +82,19 @@ pub fn render_cleaner(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl I
         .all(|k| view.expanded_sections.contains(k));
     let keys_for_toggle = section_keys.clone();
 
-    // Compact action bar (works immediately even while all sections stay collapsed)
+    // Compact structural action toolbar
     let action_bar = h_flex()
         .w_full()
         .flex_wrap()
-        .p_3p5()
+        .px_3()
+        .py_2p5()
         .gap_3()
         .items_center()
         .justify_between()
-        .rounded_lg()
-        .bg(p.surface)
+        .rounded_md()
+        .bg(t.bg_elevated)
         .border_1()
-        .border_color(p.border_strong)
+        .border_color(t.border_subtle)
         .child(
             h_flex()
                 .flex_wrap()
@@ -96,30 +103,27 @@ pub fn render_cleaner(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl I
                 .child(
                     v_flex()
                         .gap_0p5()
+                        .child(section_label(s.cln_total_reclaimable, t))
                         .child(
                             div()
-                                .text_xs()
-                                .text_color(p.text_dim)
-                                .child(s.cln_total_reclaimable),
-                        )
-                        .child(
-                            div()
-                                .text_lg()
-                                .font_weight(FontWeight::BOLD)
-                                .text_color(p.accent)
+                                .font_family(mono.clone())
+                                .text_size(px(15.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(t.accent)
                                 .child(format_mb(cln.total_reclaimable_mb)),
                         ),
                 )
-                .child(div().w(px(1.)).h(px(28.)).bg(p.border))
+                .child(div().w(px(1.)).h(px(24.)).bg(t.border_subtle))
                 .child(
                     v_flex()
                         .gap_0p5()
-                        .child(div().text_xs().text_color(p.text_dim).child(s.cln_selected))
+                        .child(section_label(s.cln_selected, t))
                         .child(
                             div()
-                                .text_sm()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(p.text)
+                                .font_family(mono.clone())
+                                .text_size(px(12.))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(t.text_primary)
                                 .child(format!("{selected_count} · {}", format_mb(selected_mb))),
                         ),
                 ),
@@ -128,7 +132,7 @@ pub fn render_cleaner(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl I
             h_flex()
                 .flex_wrap()
                 .items_center()
-                .gap_1p5()
+                .gap_1()
                 .child(
                     Button::new("cln-sel-safe")
                         .xsmall()
@@ -150,7 +154,7 @@ pub fn render_cleaner(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl I
                 )
                 .child(
                     Button::new("cln-run-batch")
-                        .small()
+                        .xsmall()
                         .primary()
                         .icon(IconName::BroomSparkles)
                         .disabled(selected_count == 0 || is_running)
@@ -167,13 +171,7 @@ pub fn render_cleaner(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl I
         .items_center()
         .justify_between()
         .gap_2()
-        .child(
-            div()
-                .text_xs()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(p.text_dim)
-                .child(s.cln_hint),
-        )
+        .child(section_label(s.cln_hint, t))
         .child(
             Button::new("cln-toggle-all")
                 .xsmall()
@@ -189,17 +187,17 @@ pub fn render_cleaner(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl I
                 })),
         );
 
-    let mut accordions = v_flex().w_full().gap_2();
+    let mut accordions = v_flex().w_full().gap_1p5();
 
     // 1. System & Package Caches
     let sys_mb: u64 = cln.system_items.iter().map(|i| i.reclaimable_mb).sum();
     let sys_summary = summarize_items(&cln.system_items, s.cln_all_clean);
     let sys_badge = if cln.system_items.is_empty() {
-        Some((s.cln_all_clean.to_string(), p.pass))
+        Some((s.cln_all_clean.to_string(), t.success))
     } else if sys_mb > 0 {
-        Some((format_mb(sys_mb), p.accent))
+        Some((format_mb(sys_mb), t.accent))
     } else {
-        Some((format!("{}", cln.system_items.len()), p.text_muted))
+        Some((format!("{}", cln.system_items.len()), t.text_muted))
     };
     let sys_open = view.expanded_sections.contains("cleaner_sys");
     let sys_body = sys_open.then(|| {
@@ -212,7 +210,8 @@ pub fn render_cleaner(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl I
             s.cln_clear,
             s.admin_badge,
             s.copy_cmd,
-            p,
+            t,
+            mono.clone(),
             cx,
         )
     });
@@ -223,7 +222,8 @@ pub fn render_cleaner(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl I
         sys_summary,
         sys_badge,
         sys_open,
-        p,
+        t,
+        mono.clone(),
         cx.listener(|view, _, _, cx| view.toggle_section("cleaner_sys", cx)),
         sys_body,
     ));
@@ -233,9 +233,9 @@ pub fn render_cleaner(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl I
         let dev_mb: u64 = cln.dev_items.iter().map(|i| i.reclaimable_mb).sum();
         let dev_summary = summarize_items(&cln.dev_items, s.cln_all_clean);
         let dev_badge = if dev_mb > 0 {
-            Some((format_mb(dev_mb), p.accent))
+            Some((format_mb(dev_mb), t.accent))
         } else {
-            Some((format!("{}", cln.dev_items.len()), p.text_muted))
+            Some((format!("{}", cln.dev_items.len()), t.text_muted))
         };
         let dev_open = view.expanded_sections.contains("cleaner_dev");
         let dev_body = dev_open.then(|| {
@@ -248,7 +248,8 @@ pub fn render_cleaner(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl I
                 s.cln_clear,
                 s.admin_badge,
                 s.copy_cmd,
-                p,
+                t,
+                mono.clone(),
                 cx,
             )
         });
@@ -259,13 +260,14 @@ pub fn render_cleaner(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl I
             dev_summary,
             dev_badge,
             dev_open,
-            p,
+            t,
+            mono.clone(),
             cx.listener(|view, _, _, cx| view.toggle_section("cleaner_dev", cx)),
             dev_body,
         ));
     }
 
-    // 3. Orphan Packages (Arch) — NO nested scrollbar!
+    // 3. Orphan Packages
     if !cln.orphans.is_empty() {
         let total_orphan_kib: u64 = cln.orphans.iter().map(|o| o.size_kib).sum();
         let orphans_summary = format!(
@@ -274,6 +276,7 @@ pub fn render_cleaner(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl I
             format_kib(total_orphan_kib)
         );
         let orphans_open = view.expanded_sections.contains("cleaner_orphans");
+        let mono_orph = mono.clone();
         let orphans_body = orphans_open.then(|| {
             let sel_orphans = view.selected_orphans.len();
             let total = cln.orphans.len();
@@ -292,7 +295,7 @@ pub fn render_cleaner(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl I
                         .flex_wrap()
                         .items_center()
                         .justify_end()
-                        .gap_1p5()
+                        .gap_1()
                         .child(
                             Button::new("orph-sel-all")
                                 .xsmall()
@@ -328,80 +331,100 @@ pub fn render_cleaner(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl I
                                 })),
                         ),
                 )
-                .child(v_flex().w_full().gap_1().children(
-                    cln.orphans.iter().take(visible_limit).enumerate().map(|(idx, pkg)| {
-                        let pkg_name = pkg.name.clone();
-                        let pkg_toggle = pkg.name.clone();
-                        let checked = view.selected_orphans.contains(&pkg_name);
-                        h_flex()
-                            .w_full()
-                            .px_2p5()
-                            .py_1p5()
-                            .rounded_md()
-                            .bg(p.surface_code.opacity(0.65))
-                            .items_center()
-                            .justify_between()
-                            .gap_2()
-                            .child(
+                .child(
+                    v_flex()
+                        .w_full()
+                        .rounded_sm()
+                        .overflow_hidden()
+                        .border_1()
+                        .border_color(t.border_subtle)
+                        .children(cln.orphans.iter().take(visible_limit).enumerate().map(
+                            |(idx, pkg)| {
+                                let pkg_name = pkg.name.clone();
+                                let pkg_toggle = pkg.name.clone();
+                                let checked = view.selected_orphans.contains(&pkg_name);
                                 h_flex()
-                                    .flex_1()
-                                    .min_w_0()
+                                    .w_full()
+                                    .min_h(px(30.))
+                                    .px_2p5()
+                                    .py_1()
+                                    .bg(if checked {
+                                        t.bg_selected
+                                    } else {
+                                        t.bg_surface
+                                    })
+                                    .border_b_1()
+                                    .border_color(t.border_subtle)
                                     .items_center()
+                                    .justify_between()
                                     .gap_2()
-                                    .child(
-                                        Checkbox::new(("orph-chk", idx))
-                                            .checked(checked)
-                                            .on_click(cx.listener(
-                                                move |view, state: &bool, _, cx| {
-                                                    if *state {
-                                                        view.selected_orphans
-                                                            .insert(pkg_toggle.clone());
-                                                    } else {
-                                                        view.selected_orphans.remove(&pkg_toggle);
-                                                    }
-                                                    cx.notify();
-                                                },
-                                            )),
-                                    )
                                     .child(
                                         h_flex()
                                             .flex_1()
                                             .min_w_0()
-                                            .flex_wrap()
                                             .items_center()
-                                            .gap_1p5()
+                                            .gap_2()
                                             .child(
-                                                div()
-                                                    .text_xs()
-                                                    .font_weight(FontWeight::SEMIBOLD)
-                                                    .text_color(p.text)
-                                                    .child(pkg.name.clone()),
+                                                Checkbox::new(("orph-chk", idx))
+                                                    .checked(checked)
+                                                    .on_click(cx.listener(
+                                                        move |view, state: &bool, _, cx| {
+                                                            if *state {
+                                                                view.selected_orphans
+                                                                    .insert(pkg_toggle.clone());
+                                                            } else {
+                                                                view.selected_orphans
+                                                                    .remove(&pkg_toggle);
+                                                            }
+                                                            cx.notify();
+                                                        },
+                                                    )),
                                             )
                                             .child(
-                                                div()
-                                                    .text_xs()
-                                                    .text_color(p.text_dim)
-                                                    .child(pkg.version.clone()),
-                                            )
-                                            .when(!pkg.description.is_empty(), |el| {
-                                                el.child(
-                                                    div()
-                                                        .text_xs()
-                                                        .text_color(p.text_muted)
-                                                        .child(short_orphan_desc(&pkg.description)),
-                                                )
-                                            }),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(p.accent)
-                                    .child(format_kib(pkg.size_kib)),
-                            )
-                    }),
-                ))
+                                                h_flex()
+                                                    .flex_1()
+                                                    .min_w_0()
+                                                    .flex_wrap()
+                                                    .items_center()
+                                                    .gap_1p5()
+                                                    .child(
+                                                        div()
+                                                            .font_family(mono_orph.clone())
+                                                            .text_size(px(11.))
+                                                            .font_weight(FontWeight::SEMIBOLD)
+                                                            .text_color(t.text_primary)
+                                                            .child(pkg.name.clone()),
+                                                    )
+                                                    .child(
+                                                        div()
+                                                            .font_family(mono_orph.clone())
+                                                            .text_size(px(11.))
+                                                            .text_color(t.text_muted)
+                                                            .child(pkg.version.clone()),
+                                                    )
+                                                    .when(!pkg.description.is_empty(), |el| {
+                                                        el.child(
+                                                            div()
+                                                                .text_size(px(11.))
+                                                                .text_color(t.text_secondary)
+                                                                .child(short_orphan_desc(
+                                                                    &pkg.description,
+                                                                )),
+                                                        )
+                                                    }),
+                                            ),
+                                    )
+                                    .child(
+                                        div()
+                                            .font_family(mono_orph.clone())
+                                            .text_size(px(11.))
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(t.accent)
+                                            .child(format_kib(pkg.size_kib)),
+                                    )
+                            },
+                        )),
+                )
                 .when(total > ORPHANS_PREVIEW_LIMIT, |el| {
                     el.child(
                         h_flex().w_full().justify_center().child(
@@ -428,9 +451,10 @@ pub fn render_cleaner(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl I
             IconName::Package,
             s.cln_orphans_title,
             orphans_summary,
-            Some((format!("{}", cln.orphans.len()), p.warn)),
+            Some((format!("{}", cln.orphans.len()), t.warning)),
             orphans_open,
-            p,
+            t,
+            mono.clone(),
             cx.listener(|view, _, _, cx| view.toggle_section("cleaner_orphans", cx)),
             orphans_body,
         ));
@@ -440,6 +464,7 @@ pub fn render_cleaner(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl I
     if !cln.pacnew_files.is_empty() {
         let pacnew_summary = format!("{} config file(s) in /etc", cln.pacnew_files.len());
         let pacnew_open = view.expanded_sections.contains("cleaner_pacnew");
+        let mono_pac = mono.clone();
         let pacnew_body = pacnew_open.then(|| {
             v_flex()
                 .w_full()
@@ -460,125 +485,142 @@ pub fn render_cleaner(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl I
                             })),
                     ),
                 )
-                .children(cln.pacnew_files.iter().enumerate().map(|(idx, entry)| {
-                    let is_open =
-                        view.expanded_pacnew_path.as_deref() == Some(entry.pacnew_path.as_str());
-                    let diff_entry = entry.clone();
-                    let del_path = entry.pacnew_path.clone();
+                .child(
                     v_flex()
                         .w_full()
-                        .gap_1p5()
-                        .p_2p5()
-                        .rounded_md()
-                        .bg(p.surface_code)
+                        .rounded_sm()
+                        .overflow_hidden()
                         .border_1()
-                        .border_color(p.border)
-                        .child(
-                            h_flex()
+                        .border_color(t.border_subtle)
+                        .children(cln.pacnew_files.iter().enumerate().map(|(idx, entry)| {
+                            let is_open = view.expanded_pacnew_path.as_deref()
+                                == Some(entry.pacnew_path.as_str());
+                            let diff_entry = entry.clone();
+                            let del_path = entry.pacnew_path.clone();
+                            v_flex()
                                 .w_full()
-                                .flex_wrap()
-                                .items_center()
-                                .justify_between()
-                                .gap_2()
+                                .bg(t.bg_elevated)
+                                .border_b_1()
+                                .border_color(t.border_subtle)
                                 .child(
                                     h_flex()
+                                        .w_full()
+                                        .flex_wrap()
+                                        .px_2p5()
+                                        .py_1p5()
                                         .items_center()
+                                        .justify_between()
                                         .gap_2()
                                         .child(
-                                            Icon::new(IconName::FileDiff)
-                                                .size(px(14.))
-                                                .text_color(p.warn),
+                                            h_flex()
+                                                .items_center()
+                                                .gap_2()
+                                                .child(
+                                                    Icon::new(IconName::FileDiff)
+                                                        .size(px(13.))
+                                                        .text_color(t.warning),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .font_family(mono_pac.clone())
+                                                        .text_size(px(11.))
+                                                        .font_weight(FontWeight::MEDIUM)
+                                                        .text_color(t.text_primary)
+                                                        .child(entry.pacnew_path.clone()),
+                                                )
+                                                .child(pill_badge(
+                                                    entry.kind,
+                                                    t.warning,
+                                                    Some(mono_pac.clone()),
+                                                )),
                                         )
                                         .child(
-                                            div()
-                                                .text_xs()
-                                                .font_weight(FontWeight::MEDIUM)
-                                                .text_color(p.text)
-                                                .child(entry.pacnew_path.clone()),
-                                        )
-                                        .child(
-                                            div()
-                                                .px_1p5()
-                                                .py_0p5()
-                                                .rounded_sm()
-                                                .bg(p.warn.opacity(0.14))
-                                                .text_xs()
-                                                .text_color(p.warn)
-                                                .child(entry.kind),
+                                            h_flex()
+                                                .items_center()
+                                                .gap_1()
+                                                .child(
+                                                    Button::new(("pacnew-diff", idx))
+                                                        .xsmall()
+                                                        .ghost()
+                                                        .label(if is_open {
+                                                            s.cln_hide_diff
+                                                        } else {
+                                                            s.cln_view_diff
+                                                        })
+                                                        .on_click(cx.listener(
+                                                            move |view, _, _, cx| {
+                                                                view.toggle_pacnew_diff(
+                                                                    &diff_entry,
+                                                                    cx,
+                                                                );
+                                                            },
+                                                        )),
+                                                )
+                                                .child(
+                                                    Button::new(("pacnew-del", idx))
+                                                        .xsmall()
+                                                        .danger()
+                                                        .disabled(is_running)
+                                                        .label(s.cln_delete_pacnew)
+                                                        .on_click(cx.listener(
+                                                            move |view, _, window, cx| {
+                                                                if let Some(spec) =
+                                                                    cleaner::build_remove_pacnew_task(
+                                                                        &del_path,
+                                                                    )
+                                                                {
+                                                                    view.run_in_app_task(
+                                                                        spec,
+                                                                        RefreshTarget::Cleaner,
+                                                                        window,
+                                                                        cx,
+                                                                    );
+                                                                }
+                                                            },
+                                                        )),
+                                                ),
                                         ),
                                 )
-                                .child(
-                                    h_flex()
-                                        .items_center()
-                                        .gap_1()
-                                        .child(
-                                            Button::new(("pacnew-diff", idx))
-                                                .xsmall()
-                                                .ghost()
-                                                .label(if is_open {
-                                                    s.cln_hide_diff
-                                                } else {
-                                                    s.cln_view_diff
-                                                })
-                                                .on_click(cx.listener(move |view, _, _, cx| {
-                                                    view.toggle_pacnew_diff(&diff_entry, cx);
-                                                })),
-                                        )
-                                        .child(
-                                            Button::new(("pacnew-del", idx))
-                                                .xsmall()
-                                                .danger()
-                                                .disabled(is_running)
-                                                .label(s.cln_delete_pacnew)
-                                                .on_click(cx.listener(move |view, _, window, cx| {
-                                                    if let Some(spec) =
-                                                        cleaner::build_remove_pacnew_task(&del_path)
+                                .when(is_open, |el| {
+                                    let diff_text = view.expanded_pacnew_diff.clone();
+                                    let mono_diff = mono_pac.clone();
+                                    el.child(
+                                        div()
+                                            .id(("pacnew-diff-scroll", idx))
+                                            .w_full()
+                                            .max_h(px(220.))
+                                            .overflow_y_scrollbar()
+                                            .px_2p5()
+                                            .py_2()
+                                            .bg(t.bg_base)
+                                            .border_t_1()
+                                            .border_color(t.border_subtle)
+                                            .child(v_flex().w_full().gap_0p5().children(
+                                                diff_text.lines().map(move |line| {
+                                                    let c = if line.starts_with('+')
+                                                        && !line.starts_with("+++")
                                                     {
-                                                        view.run_in_app_task(
-                                                            spec,
-                                                            RefreshTarget::Cleaner,
-                                                            window,
-                                                            cx,
-                                                        );
-                                                    }
-                                                })),
-                                        ),
-                                ),
-                        )
-                        .when(is_open, |el| {
-                            let diff_text = view.expanded_pacnew_diff.clone();
-                            el.child(
-                                div()
-                                    .id(("pacnew-diff-scroll", idx))
-                                    .w_full()
-                                    .max_h(px(220.))
-                                    .overflow_y_scrollbar()
-                                    .p_2()
-                                    .rounded_sm()
-                                    .bg(p.canvas)
-                                    .border_1()
-                                    .border_color(p.border)
-                                    .child(v_flex().w_full().gap_0p5().children(
-                                        diff_text.lines().map(|line| {
-                                            let c = if line.starts_with('+')
-                                                && !line.starts_with("+++")
-                                            {
-                                                p.pass
-                                            } else if line.starts_with('-')
-                                                && !line.starts_with("---")
-                                            {
-                                                p.fail
-                                            } else if line.starts_with("@@") {
-                                                p.accent
-                                            } else {
-                                                p.text_muted
-                                            };
-                                            div().text_xs().text_color(c).child(line.to_string())
-                                        }),
-                                    )),
-                            )
-                        })
-                }))
+                                                        t.success
+                                                    } else if line.starts_with('-')
+                                                        && !line.starts_with("---")
+                                                    {
+                                                        t.danger
+                                                    } else if line.starts_with("@@") {
+                                                        t.accent
+                                                    } else {
+                                                        t.text_secondary
+                                                    };
+                                                    div()
+                                                        .font_family(mono_diff.clone())
+                                                        .text_size(px(11.))
+                                                        .text_color(c)
+                                                        .child(line.to_string())
+                                                }),
+                                            )),
+                                    )
+                                })
+                        })),
+                )
                 .into_any_element()
         });
 
@@ -587,9 +629,10 @@ pub fn render_cleaner(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl I
             IconName::FileDiff,
             s.cln_pacnew_title,
             pacnew_summary,
-            Some((format!("{}", cln.pacnew_files.len()), p.warn)),
+            Some((format!("{}", cln.pacnew_files.len()), t.warning)),
             pacnew_open,
-            p,
+            t,
+            mono.clone(),
             cx.listener(|view, _, _, cx| view.toggle_section("cleaner_pacnew", cx)),
             pacnew_body,
         ));
@@ -606,6 +649,7 @@ pub fn render_cleaner(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl I
             .collect::<Vec<_>>()
             .join(" · ");
         let caches_open = view.expanded_sections.contains("cleaner_caches");
+        let mono_cache = mono.clone();
         let caches_body = caches_open.then(|| {
             let max_mb = cln
                 .top_caches
@@ -616,14 +660,22 @@ pub fn render_cleaner(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl I
                 .max(1);
             v_flex()
                 .w_full()
-                .gap_2()
+                .rounded_sm()
+                .overflow_hidden()
+                .border_1()
+                .border_color(t.border_subtle)
                 .children(cln.top_caches.iter().enumerate().map(|(idx, entry)| {
                     let ratio = (entry.size_mb as f32 / max_mb as f32).clamp(0.04, 1.0);
                     let open_path = entry.path.clone();
                     let clean_path = entry.path.clone();
                     v_flex()
                         .w_full()
+                        .px_2p5()
+                        .py_1p5()
                         .gap_1()
+                        .bg(t.bg_elevated)
+                        .border_b_1()
+                        .border_color(t.border_subtle)
                         .child(
                             h_flex()
                                 .w_full()
@@ -633,9 +685,10 @@ pub fn render_cleaner(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl I
                                 .gap_2()
                                 .child(
                                     div()
-                                        .text_xs()
+                                        .font_family(mono_cache.clone())
+                                        .text_size(px(11.))
                                         .font_weight(FontWeight::MEDIUM)
-                                        .text_color(p.text)
+                                        .text_color(t.text_primary)
                                         .child(format!("~/.cache/{}", entry.name)),
                                 )
                                 .child(
@@ -644,8 +697,9 @@ pub fn render_cleaner(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl I
                                         .gap_1p5()
                                         .child(
                                             div()
-                                                .text_xs()
-                                                .text_color(p.text_muted)
+                                                .font_family(mono_cache.clone())
+                                                .text_size(px(11.))
+                                                .text_color(t.text_secondary)
                                                 .child(format_mb(entry.size_mb)),
                                         )
                                         .child(
@@ -687,13 +741,11 @@ pub fn render_cleaner(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl I
                         .child(
                             div()
                                 .w_full()
-                                .h(px(4.))
-                                .rounded_full()
-                                .bg(p.surface_code)
-                                .border_1()
-                                .border_color(p.border)
+                                .h(px(3.))
+                                .rounded_sm()
+                                .bg(t.border_subtle)
                                 .overflow_hidden()
-                                .child(div().h_full().w(relative(ratio)).rounded_full().bg(p.accent)),
+                                .child(div().h_full().w(relative(ratio)).bg(t.accent)),
                         )
                 }))
                 .into_any_element()
@@ -704,9 +756,10 @@ pub fn render_cleaner(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl I
             IconName::Folder,
             s.cln_cache_title,
             top_summary,
-            Some((format_mb(sum_mb), p.text_muted)),
+            Some((format_mb(sum_mb), t.text_secondary)),
             caches_open,
-            p,
+            t,
+            mono,
             cx.listener(|view, _, _, cx| view.toggle_section("cleaner_caches", cx)),
             caches_body,
         ));
@@ -716,7 +769,7 @@ pub fn render_cleaner(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl I
         .w_full()
         .gap_3()
         .child(action_bar)
-        .child(v_flex().w_full().gap_2().child(toolbar).child(accordions))
+        .child(v_flex().w_full().gap_1p5().child(toolbar).child(accordions))
 }
 
 fn summarize_items(items: &[CleanupItem], empty_label: &str) -> String {
@@ -763,13 +816,14 @@ fn render_cleanup_group_body(
     clear_label: &'static str,
     admin_label: &'static str,
     copy_label: &'static str,
-    p: crate::ui::theme::Palette,
+    t: Theme,
+    mono: SharedString,
     cx: &mut Context<SysvetView>,
 ) -> AnyElement {
     if items.is_empty() {
         return div()
-            .text_xs()
-            .text_color(p.text_muted)
+            .text_size(px(11.))
+            .text_color(t.text_muted)
             .child(empty_label)
             .into_any_element();
     }
@@ -777,30 +831,12 @@ fn render_cleanup_group_body(
     let group_ids_all: Vec<String> = items.iter().map(|i| i.id.clone()).collect();
     let group_ids_clear = group_ids_all.clone();
 
-    let mut col = v_flex().w_full().gap_1p5().child(
-        h_flex()
-            .w_full()
-            .justify_end()
-            .gap_1()
-            .child(
-                Button::new(SharedString::from(format!("{id_prefix}-grp-all")))
-                    .xsmall()
-                    .ghost()
-                    .label(sel_all_label)
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        view.select_group_cleanups(&group_ids_all, true, cx);
-                    })),
-            )
-            .child(
-                Button::new(SharedString::from(format!("{id_prefix}-grp-clr")))
-                    .xsmall()
-                    .ghost()
-                    .label(clear_label)
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        view.select_group_cleanups(&group_ids_clear, false, cx);
-                    })),
-            ),
-    );
+    let mut list = v_flex()
+        .w_full()
+        .rounded_sm()
+        .overflow_hidden()
+        .border_1()
+        .border_color(t.border_subtle);
 
     for (idx, item) in items.iter().enumerate() {
         let checked = view.selected_cleanup_ids.contains(&item.id);
@@ -809,23 +845,22 @@ fn render_cleanup_group_body(
         let chk_id = format!("{id_prefix}-chk-{idx}");
         let copy_id = format!("{id_prefix}-copy-{idx}");
 
-        col = col.child(
+        list = list.child(
             h_flex()
                 .w_full()
                 .flex_wrap()
                 .items_center()
                 .justify_between()
-                .gap_2p5()
+                .gap_2()
                 .px_2p5()
-                .py_2()
-                .rounded_md()
-                .bg(p.surface_code.opacity(0.65))
-                .border_1()
-                .border_color(if checked {
-                    p.accent.opacity(0.4)
+                .py_1p5()
+                .bg(if checked {
+                    t.bg_selected
                 } else {
-                    p.border
+                    t.bg_surface
                 })
+                .border_b_1()
+                .border_color(t.border_subtle)
                 .child(
                     h_flex()
                         .flex_1()
@@ -856,41 +891,24 @@ fn render_cleanup_group_body(
                                         .gap_1p5()
                                         .child(
                                             div()
-                                                .text_xs()
-                                                .font_weight(FontWeight::SEMIBOLD)
-                                                .text_color(p.text)
+                                                .text_size(px(12.))
+                                                .font_weight(FontWeight::MEDIUM)
+                                                .text_color(t.text_primary)
                                                 .child(item.title.clone()),
                                         )
-                                        .child(
-                                            div()
-                                                .px_1p5()
-                                                .py_0p5()
-                                                .rounded_sm()
-                                                .bg(p.surface)
-                                                .border_1()
-                                                .border_color(p.border)
-                                                .text_xs()
-                                                .font_weight(FontWeight::MEDIUM)
-                                                .text_color(p.accent)
-                                                .child(item.size_label.clone()),
-                                        )
+                                        .child(pill_badge(
+                                            item.size_label.clone(),
+                                            t.accent,
+                                            Some(mono.clone()),
+                                        ))
                                         .when(item.requires_root, |el| {
-                                            el.child(
-                                                div()
-                                                    .px_1p5()
-                                                    .py_0p5()
-                                                    .rounded_sm()
-                                                    .bg(p.warn.opacity(0.14))
-                                                    .text_xs()
-                                                    .text_color(p.warn)
-                                                    .child(admin_label),
-                                            )
+                                            el.child(pill_badge(admin_label, t.warning, None))
                                         }),
                                 )
                                 .child(
                                     div()
-                                        .text_xs()
-                                        .text_color(p.text_muted)
+                                        .text_size(px(11.))
+                                        .text_color(t.text_secondary)
                                         .child(item.description.clone()),
                                 ),
                         ),
@@ -908,5 +926,33 @@ fn render_cleanup_group_body(
         );
     }
 
-    col.into_any_element()
+    v_flex()
+        .w_full()
+        .gap_1p5()
+        .child(
+            h_flex()
+                .w_full()
+                .justify_end()
+                .gap_1()
+                .child(
+                    Button::new(SharedString::from(format!("{id_prefix}-grp-all")))
+                        .xsmall()
+                        .ghost()
+                        .label(sel_all_label)
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            view.select_group_cleanups(&group_ids_all, true, cx);
+                        })),
+                )
+                .child(
+                    Button::new(SharedString::from(format!("{id_prefix}-grp-clr")))
+                        .xsmall()
+                        .ghost()
+                        .label(clear_label)
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            view.select_group_cleanups(&group_ids_clear, false, cx);
+                        })),
+                ),
+        )
+        .child(list)
+        .into_any_element()
 }

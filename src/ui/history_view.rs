@@ -1,15 +1,15 @@
 use gpui_kit::{
-    assets::IconName,
-    component::{Icon, h_flex, v_flex},
+    component::{h_flex, v_flex},
     *,
 };
 
 use crate::i18n;
 use crate::ui::SysvetView;
-use crate::ui::theme::{palette, score_color};
+use crate::ui::theme::{mono_font, pill_badge, score_color, section_label, theme};
 
-pub fn render_history(view: &SysvetView) -> impl IntoElement {
-    let p = palette(view.settings.theme);
+pub fn render_history(view: &SysvetView, cx: &App) -> impl IntoElement {
+    let t = theme(view.settings.theme);
+    let mono = mono_font(cx);
     let s = i18n::tr(view.settings.language);
     let current_boot = view
         .report
@@ -17,48 +17,43 @@ pub fn render_history(view: &SysvetView) -> impl IntoElement {
         .map(|r| r.system.boot_id.as_str())
         .unwrap_or("");
 
-    let mut container = v_flex().w_full().gap_3().child(
-        h_flex()
-            .items_center()
-            .gap_2()
-            .child(
-                Icon::new(IconName::Activity)
-                    .size(px(16.))
-                    .text_color(p.accent),
-            )
-            .child(
-                div()
-                    .text_base()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(p.text)
-                    .child(s.history_title),
-            ),
-    );
+    let container = v_flex()
+        .w_full()
+        .gap_2()
+        .child(section_label(s.history_title, t));
 
     if view.history.is_empty() {
         return container.child(
             div()
                 .w_full()
-                .py_10()
-                .rounded_xl()
-                .bg(p.surface)
+                .p_6()
+                .rounded_md()
+                .bg(t.bg_elevated)
                 .border_1()
-                .border_color(p.border)
+                .border_color(t.border_subtle)
                 .text_center()
-                .text_sm()
-                .text_color(p.text_muted)
+                .text_size(px(11.))
+                .text_color(t.text_muted)
                 .child(s.history_empty),
         );
     }
 
+    let mut table = v_flex()
+        .w_full()
+        .rounded_md()
+        .overflow_hidden()
+        .bg(t.bg_surface)
+        .border_1()
+        .border_color(t.border_subtle);
+
     for snap in &view.history {
         let is_current = !current_boot.is_empty() && snap.boot_id == current_boot;
         let accent = if !snap.failing_checks.is_empty() {
-            p.fail
+            t.danger
         } else if !snap.warning_checks.is_empty() {
-            p.warn
+            t.warning
         } else {
-            p.pass
+            t.success
         };
 
         let ts_short = snap.timestamp.replace('T', " ");
@@ -68,10 +63,12 @@ pub fn render_history(view: &SysvetView) -> impl IntoElement {
             .map(|sec| format!("{} {sec:.1}s", s.history_boot_time))
             .unwrap_or_else(|| "—".to_string());
 
-        let mut card_body = v_flex()
+        let mut row_body = v_flex()
             .flex_1()
-            .p_3()
-            .gap_1p5()
+            .min_w_0()
+            .px_3()
+            .py_2()
+            .gap_1()
             .child(
                 h_flex()
                     .w_full()
@@ -86,23 +83,14 @@ pub fn render_history(view: &SysvetView) -> impl IntoElement {
                             .gap_2()
                             .child(
                                 div()
-                                    .text_sm()
+                                    .font_family(mono.clone())
+                                    .text_size(px(12.))
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(p.text)
+                                    .text_color(t.text_primary)
                                     .child(format!("kernel {}", snap.kernel_version)),
                             )
                             .children(is_current.then(|| {
-                                div()
-                                    .px_2()
-                                    .py_0p5()
-                                    .rounded_full()
-                                    .bg(p.accent.opacity(0.16))
-                                    .border_1()
-                                    .border_color(p.accent.opacity(0.4))
-                                    .text_xs()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(p.accent)
-                                    .child(s.history_current_boot)
+                                pill_badge(s.history_current_boot, t.accent, None)
                             })),
                     )
                     .child(
@@ -111,20 +99,22 @@ pub fn render_history(view: &SysvetView) -> impl IntoElement {
                             .gap_2()
                             .child(
                                 div()
-                                    .text_xs()
-                                    .text_color(p.text_muted)
+                                    .font_family(mono.clone())
+                                    .text_size(px(11.))
+                                    .text_color(t.text_muted)
                                     .child(ts_display),
                             )
                             .child(
                                 div()
-                                    .px_2()
-                                    .py_0p5()
-                                    .rounded_md()
-                                    .bg(p.surface_code)
+                                    .px_1p5()
+                                    .py(px(1.))
+                                    .rounded_sm()
+                                    .bg(t.bg_elevated)
                                     .border_1()
-                                    .border_color(p.border)
-                                    .text_xs()
-                                    .text_color(p.text_muted)
+                                    .border_color(t.border_subtle)
+                                    .font_family(mono.clone())
+                                    .text_size(px(10.))
+                                    .text_color(t.text_secondary)
                                     .child(boot_str),
                             ),
                     ),
@@ -137,67 +127,68 @@ pub fn render_history(view: &SysvetView) -> impl IntoElement {
                     .gap_3()
                     .child(
                         div()
-                            .text_xs()
+                            .font_family(mono.clone())
+                            .text_size(px(11.))
                             .font_weight(FontWeight::MEDIUM)
-                            .text_color(p.fail)
+                            .text_color(t.danger)
                             .child(format!("{} {}", snap.failing_checks.len(), s.fail_short)),
                     )
                     .child(
                         div()
-                            .text_xs()
+                            .font_family(mono.clone())
+                            .text_size(px(11.))
                             .font_weight(FontWeight::MEDIUM)
-                            .text_color(p.warn)
+                            .text_color(t.warning)
                             .child(format!("{} {}", snap.warning_checks.len(), s.warn_short)),
                     )
                     .child(
                         div()
-                            .w(px(120.))
-                            .h(px(6.))
-                            .rounded_full()
-                            .bg(p.border_strong)
+                            .w(px(110.))
+                            .h(px(4.))
+                            .rounded_sm()
+                            .bg(t.border_subtle)
                             .overflow_hidden()
                             .child(
                                 div()
                                     .h_full()
                                     .w(relative((snap.health_score as f32) / 100.0))
-                                    .rounded_full()
-                                    .bg(score_color(snap.health_score, p)),
+                                    .bg(score_color(snap.health_score, t)),
                             ),
                     )
                     .child(
                         div()
-                            .text_xs()
-                            .font_weight(FontWeight::BOLD)
+                            .font_family(mono.clone())
+                            .text_size(px(11.))
+                            .font_weight(FontWeight::SEMIBOLD)
                             .text_color(accent)
                             .child(format!("{}/100", snap.health_score)),
                     ),
             );
 
         if !snap.failing_checks.is_empty() {
-            card_body = card_body.child(
+            row_body = row_body.child(
                 div()
-                    .text_xs()
-                    .text_color(p.fail)
+                    .font_family(mono.clone())
+                    .text_size(px(11.))
+                    .text_color(t.danger)
                     .child(format!("FAIL: {}", snap.failing_checks.join(", "))),
             );
         }
 
-        container = container.child(
+        table = table.child(
             h_flex()
                 .w_full()
-                .rounded_lg()
-                .overflow_hidden()
-                .bg(p.surface)
-                .border_1()
-                .border_color(if is_current {
-                    p.accent.opacity(0.4)
+                .bg(if is_current {
+                    t.bg_elevated
                 } else {
-                    p.border
+                    t.bg_surface
                 })
-                .child(div().w(px(3.)).h_full().bg(accent))
-                .child(card_body),
+                .border_b_1()
+                .border_color(t.border_subtle)
+                .child(div().w(px(2.)).flex_shrink_0().h_full().bg(accent))
+                .child(row_body),
         );
     }
 
-    container
+    container.child(table)
 }

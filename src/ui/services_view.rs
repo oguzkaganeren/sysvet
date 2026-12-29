@@ -15,22 +15,22 @@ use gpui_kit::{
 
 use crate::i18n;
 use crate::services::{self, ServiceAction, UnitScope};
-use crate::ui::theme::palette;
+use crate::ui::theme::{mono_font, pill_badge, status_led, theme};
 use crate::ui::{RefreshTarget, ServiceFilter, ServicesSubTab, SysvetView};
 
 const SERVICES_PREVIEW_LIMIT: usize = 40;
 
 pub fn render_services(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoElement {
-    let p = palette(view.settings.theme);
+    let t = theme(view.settings.theme);
     let s = i18n::tr(view.settings.language);
 
     let sub_bar = h_flex()
         .p_0p5()
-        .rounded_lg()
-        .bg(p.surface)
+        .rounded_sm()
+        .bg(t.bg_elevated)
         .border_1()
-        .border_color(p.border)
-        .gap_1()
+        .border_color(t.border_subtle)
+        .gap_0p5()
         .child({
             let b = Button::new("svc-sub-units").xsmall().label(s.svc_sub_units);
             let b = if view.services_sub == ServicesSubTab::Units {
@@ -44,7 +44,9 @@ pub fn render_services(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl 
             }))
         })
         .child({
-            let b = Button::new("svc-sub-startup").xsmall().label(s.svc_sub_startup);
+            let b = Button::new("svc-sub-startup")
+                .xsmall()
+                .label(s.svc_sub_startup);
             let b = if view.services_sub == ServicesSubTab::Startup {
                 b.primary()
             } else {
@@ -65,7 +67,8 @@ pub fn render_services(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl 
 }
 
 fn render_units(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoElement {
-    let p = palette(view.settings.theme);
+    let t = theme(view.settings.theme);
+    let mono = mono_font(cx);
     let s = i18n::tr(view.settings.language);
     let is_running = view.is_task_running();
 
@@ -85,13 +88,15 @@ fn render_units(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoEle
                 .child(
                     h_flex()
                         .p_0p5()
-                        .rounded_md()
-                        .bg(p.surface)
+                        .rounded_sm()
+                        .bg(t.bg_elevated)
                         .border_1()
-                        .border_color(p.border)
+                        .border_color(t.border_subtle)
                         .gap_0p5()
                         .child({
-                            let b = Button::new("svc-scope-sys").xsmall().label(s.svc_scope_system);
+                            let b = Button::new("svc-scope-sys")
+                                .xsmall()
+                                .label(s.svc_scope_system);
                             let b = if view.service_scope == UnitScope::System {
                                 b.primary()
                             } else {
@@ -104,7 +109,9 @@ fn render_units(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoEle
                             }))
                         })
                         .child({
-                            let b = Button::new("svc-scope-usr").xsmall().label(s.svc_scope_user);
+                            let b = Button::new("svc-scope-usr")
+                                .xsmall()
+                                .label(s.svc_scope_user);
                             let b = if view.service_scope == UnitScope::User {
                                 b.primary()
                             } else {
@@ -120,10 +127,10 @@ fn render_units(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoEle
                 .child(
                     h_flex()
                         .p_0p5()
-                        .rounded_md()
-                        .bg(p.surface)
+                        .rounded_sm()
+                        .bg(t.bg_elevated)
                         .border_1()
-                        .border_color(p.border)
+                        .border_color(t.border_subtle)
                         .gap_0p5()
                         .child({
                             let lbl = if failed_count > 0 {
@@ -144,7 +151,9 @@ fn render_units(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoEle
                             }))
                         })
                         .child({
-                            let b = Button::new("svc-flt-active").xsmall().label(s.svc_filter_active);
+                            let b = Button::new("svc-flt-active")
+                                .xsmall()
+                                .label(s.svc_filter_active);
                             let b = if view.service_filter == ServiceFilter::Active {
                                 b.primary()
                             } else {
@@ -157,7 +166,9 @@ fn render_units(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoEle
                             }))
                         })
                         .child({
-                            let b = Button::new("svc-flt-en").xsmall().label(s.svc_filter_enabled);
+                            let b = Button::new("svc-flt-en")
+                                .xsmall()
+                                .label(s.svc_filter_enabled);
                             let b = if view.service_filter == ServiceFilter::Enabled {
                                 b.primary()
                             } else {
@@ -170,7 +181,9 @@ fn render_units(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoEle
                             }))
                         })
                         .child({
-                            let b = Button::new("svc-flt-all").xsmall().label(s.svc_filter_all);
+                            let b = Button::new("svc-flt-all")
+                                .xsmall()
+                                .label(s.svc_filter_all);
                             let b = if view.service_filter == ServiceFilter::All {
                                 b.primary()
                             } else {
@@ -188,7 +201,7 @@ fn render_units(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoEle
             h_flex()
                 .items_center()
                 .gap_1p5()
-                .child(div().w(px(170.)).child(Input::new(&view.search_input).small()))
+                .child(div().w(px(180.)).child(Input::new(&view.search_input).small()))
                 .child(
                     Button::new("svc-refresh")
                         .xsmall()
@@ -208,13 +221,13 @@ fn render_units(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoEle
         return page.child(
             div()
                 .w_full()
-                .p_4()
-                .rounded_lg()
-                .bg(p.surface)
+                .p_3()
+                .rounded_md()
+                .bg(t.bg_elevated)
                 .border_1()
-                .border_color(p.border)
-                .text_xs()
-                .text_color(p.warn)
+                .border_color(t.border_subtle)
+                .text_size(px(11.))
+                .text_color(t.warning)
                 .child(err.clone()),
         );
     }
@@ -243,23 +256,24 @@ fn render_units(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoEle
         return page.child(
             div()
                 .w_full()
-                .p_8()
-                .rounded_lg()
-                .bg(p.surface)
+                .p_6()
+                .rounded_md()
+                .bg(t.bg_elevated)
                 .border_1()
-                .border_color(p.border)
+                .border_color(t.border_subtle)
                 .text_center()
-                .text_xs()
-                .text_color(p.text_muted)
+                .text_size(px(11.))
+                .text_color(t.text_muted)
                 .child(s.svc_empty),
         );
     }
 
     page = page.child(
         div()
-            .text_xs()
-            .text_color(p.text_dim)
-            .child(format!("{}  ·  {total}", s.svc_click_hint)),
+            .font_family(mono.clone())
+            .text_size(px(11.))
+            .text_color(t.text_muted)
+            .child(format!("{} · {total}", s.svc_click_hint)),
     );
 
     let limit = if view.show_all_services || !query.is_empty() {
@@ -269,21 +283,21 @@ fn render_units(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoEle
     };
     let scope = view.service_scope;
 
-    let mut list_card = v_flex()
+    let mut list_table = v_flex()
         .w_full()
-        .rounded_lg()
-        .bg(p.surface)
+        .rounded_md()
+        .bg(t.bg_surface)
         .border_1()
-        .border_color(p.border)
+        .border_color(t.border_subtle)
         .overflow_hidden();
 
     for (idx, unit) in matched.into_iter().take(limit).enumerate() {
         let dot_color = if unit.is_failed() {
-            p.fail
+            t.danger
         } else if unit.is_active() {
-            p.pass
+            t.success
         } else {
-            p.text_dim
+            t.text_muted
         };
 
         let unit_toggle = unit.name.clone();
@@ -297,26 +311,27 @@ fn render_units(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoEle
         let row_open = view.expanded_service_unit.as_deref() == Some(unit.name.as_str());
         let logs_open = view.expanded_service_log.as_deref() == Some(unit.name.as_str());
 
-        list_card = list_card.child(
+        list_table = list_table.child(
             v_flex()
                 .w_full()
                 .border_b_1()
-                .border_color(p.border.opacity(0.5))
+                .border_color(t.border_subtle)
                 .child(
                     h_flex()
                         .id(("svc-row", idx))
                         .w_full()
+                        .h_8()
                         .px_3()
-                        .py_2()
                         .cursor_pointer()
                         .items_center()
                         .justify_between()
                         .gap_2()
                         .bg(if row_open {
-                            p.surface_code
+                            t.bg_selected
                         } else {
                             gpui_kit::transparent_black()
                         })
+                        .when(!row_open, |el| el.hover(move |st| st.bg(t.bg_hover)))
                         .on_click(cx.listener(move |view, _, _, cx| {
                             if view.expanded_service_unit.as_deref() == Some(unit_toggle.as_str()) {
                                 view.expanded_service_unit = None;
@@ -331,12 +346,13 @@ fn render_units(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoEle
                                 .min_w_0()
                                 .items_center()
                                 .gap_2()
-                                .child(div().size(px(7.)).flex_shrink_0().rounded_full().bg(dot_color))
+                                .child(status_led(dot_color))
                                 .child(
                                     div()
-                                        .text_xs()
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(p.text)
+                                        .font_family(mono.clone())
+                                        .text_size(px(11.))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(t.text_primary)
                                         .child(unit.name.clone()),
                                 )
                                 .when(!unit.description.is_empty(), |el| {
@@ -344,9 +360,10 @@ fn render_units(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoEle
                                         div()
                                             .flex_1()
                                             .min_w_0()
-                                            .text_xs()
-                                            .text_color(p.text_dim)
-                                            .child(shorten_line(&unit.description, 56)),
+                                            .truncate()
+                                            .text_size(px(11.))
+                                            .text_color(t.text_muted)
+                                            .child(shorten_line(&unit.description, 60)),
                                     )
                                 }),
                         )
@@ -355,17 +372,11 @@ fn render_units(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoEle
                                 .flex_shrink_0()
                                 .items_center()
                                 .gap_1p5()
-                                .child(
-                                    div()
-                                        .px_1p5()
-                                        .py_0p5()
-                                        .rounded_sm()
-                                        .bg(dot_color.opacity(0.14))
-                                        .text_xs()
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .text_color(dot_color)
-                                        .child(unit.active_state.clone()),
-                                )
+                                .child(pill_badge(
+                                    unit.active_state.clone(),
+                                    dot_color,
+                                    Some(mono.clone()),
+                                ))
                                 .child(
                                     Icon::new(if row_open {
                                         IconName::ChevronUp
@@ -373,27 +384,29 @@ fn render_units(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoEle
                                         IconName::ChevronDown
                                     })
                                     .size(px(12.))
-                                    .text_color(p.text_dim),
+                                    .text_color(t.text_muted),
                                 ),
                         ),
                 )
                 .when(row_open, |el| {
+                    let mono_detail = mono.clone();
                     el.child(
                         v_flex()
                             .w_full()
                             .px_3()
-                            .py_2p5()
+                            .py_2()
                             .gap_2()
-                            .bg(p.surface_code)
+                            .bg(t.bg_elevated)
                             .border_t_1()
-                            .border_color(p.border.opacity(0.6))
+                            .border_color(t.border_subtle)
                             .when(!unit.description.is_empty(), |el2| {
                                 el2.child(
                                     div()
-                                        .text_xs()
-                                        .text_color(p.text_muted)
+                                        .font_family(mono_detail.clone())
+                                        .text_size(px(11.))
+                                        .text_color(t.text_secondary)
                                         .child(format!(
-                                            "{}  ·  {} ({}) · boot: {}",
+                                            "{} · {} ({}) · boot:{}",
                                             unit.description,
                                             unit.active_state,
                                             unit.sub_state,
@@ -405,7 +418,7 @@ fn render_units(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoEle
                                 h_flex()
                                     .flex_wrap()
                                     .items_center()
-                                    .gap_1p5()
+                                    .gap_1()
                                     .child(
                                         Button::new(("svc-ss", idx))
                                             .xsmall()
@@ -513,15 +526,16 @@ fn render_units(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoEle
                             .when(logs_open, |el2| {
                                 let text = view.expanded_service_log_text.clone();
                                 let copy_text = text.clone();
+                                let mono_log = mono_detail.clone();
                                 el2.child(
                                     v_flex()
                                         .w_full()
                                         .gap_1()
                                         .p_2()
-                                        .rounded_md()
-                                        .bg(p.canvas)
+                                        .rounded_sm()
+                                        .bg(t.bg_base)
                                         .border_1()
-                                        .border_color(p.border)
+                                        .border_color(t.border_subtle)
                                         .child(
                                             h_flex().w_full().justify_end().child(
                                                 Button::new(("svc-log-copy", idx))
@@ -545,10 +559,11 @@ fn render_units(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoEle
                                                 .max_h(px(180.))
                                                 .overflow_y_scrollbar()
                                                 .child(v_flex().w_full().gap_0p5().children(
-                                                    text.lines().map(|line| {
+                                                    text.lines().map(move |line| {
                                                         div()
-                                                            .text_xs()
-                                                            .text_color(p.text_muted)
+                                                            .font_family(mono_log.clone())
+                                                            .text_size(px(11.))
+                                                            .text_color(t.text_secondary)
                                                             .child(line.to_string())
                                                     }),
                                                 )),
@@ -560,7 +575,7 @@ fn render_units(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoEle
         );
     }
 
-    page = page.child(list_card);
+    page = page.child(list_table);
 
     if total > SERVICES_PREVIEW_LIMIT && query.is_empty() {
         page = page.child(
@@ -585,7 +600,8 @@ fn render_units(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoEle
 }
 
 fn render_startup(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoElement {
-    let p = palette(view.settings.theme);
+    let t = theme(view.settings.theme);
+    let mono = mono_font(cx);
     let s = i18n::tr(view.settings.language);
 
     let toolbar = h_flex()
@@ -620,30 +636,30 @@ fn render_startup(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoE
         })
         .collect();
 
-    let page = v_flex().w_full().gap_2p5().child(toolbar);
+    let page = v_flex().w_full().gap_2().child(toolbar);
 
     if apps.is_empty() {
         return page.child(
             div()
                 .w_full()
-                .p_8()
-                .rounded_lg()
-                .bg(p.surface)
+                .p_6()
+                .rounded_md()
+                .bg(t.bg_elevated)
                 .border_1()
-                .border_color(p.border)
+                .border_color(t.border_subtle)
                 .text_center()
-                .text_xs()
-                .text_color(p.text_muted)
+                .text_size(px(11.))
+                .text_color(t.text_muted)
                 .child(s.svc_startup_empty),
         );
     }
 
-    let mut list_card = v_flex()
+    let mut list_table = v_flex()
         .w_full()
-        .rounded_lg()
-        .bg(p.surface)
+        .rounded_md()
+        .bg(t.bg_surface)
         .border_1()
-        .border_color(p.border)
+        .border_color(t.border_subtle)
         .overflow_hidden();
 
     for (idx, app) in apps.into_iter().enumerate() {
@@ -653,24 +669,31 @@ fn render_startup(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoE
         let app_del = app.clone();
         let expanded = view.expanded_startup_app.as_deref() == Some(app_key.as_str());
 
-        list_card = list_card.child(
+        list_table = list_table.child(
             v_flex()
                 .w_full()
                 .border_b_1()
-                .border_color(p.border.opacity(0.5))
+                .border_color(t.border_subtle)
                 .child(
                     h_flex()
                         .w_full()
+                        .h_8()
                         .px_3()
-                        .py_2()
                         .gap_3()
                         .items_center()
                         .justify_between()
+                        .bg(if expanded {
+                            t.bg_selected
+                        } else {
+                            gpui_kit::transparent_black()
+                        })
+                        .when(!expanded, |el| el.hover(move |st| st.bg(t.bg_hover)))
                         .child(
                             h_flex()
                                 .id(("startup-row", idx))
                                 .flex_1()
                                 .min_w_0()
+                                .h_full()
                                 .cursor_pointer()
                                 .items_center()
                                 .gap_2()
@@ -684,28 +707,32 @@ fn render_startup(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoE
                                     }
                                     cx.notify();
                                 }))
-                                .child(
-                                    Icon::new(IconName::Power)
-                                        .size(px(14.))
-                                        .text_color(if app.enabled { p.pass } else { p.text_dim }),
-                                )
+                                .child(status_led(if app.enabled {
+                                    t.success
+                                } else {
+                                    t.text_muted
+                                }))
                                 .child(
                                     div()
-                                        .text_xs()
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(if app.enabled { p.text } else { p.text_dim })
+                                        .text_size(px(12.))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(if app.enabled {
+                                            t.text_primary
+                                        } else {
+                                            t.text_muted
+                                        })
                                         .child(app.name.clone()),
                                 )
                                 .child(
                                     div()
                                         .px_1p5()
-                                        .py_0p5()
+                                        .py(px(1.))
                                         .rounded_sm()
-                                        .bg(p.surface_code)
+                                        .bg(t.bg_elevated)
                                         .border_1()
-                                        .border_color(p.border)
-                                        .text_xs()
-                                        .text_color(p.text_dim)
+                                        .border_color(t.border_subtle)
+                                        .text_size(px(10.))
+                                        .text_color(t.text_muted)
                                         .child(if app.is_system {
                                             s.svc_system_badge
                                         } else {
@@ -722,6 +749,7 @@ fn render_startup(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoE
                         ),
                 )
                 .when(expanded, |el| {
+                    let mono_exec = mono.clone();
                     el.child(
                         h_flex()
                             .w_full()
@@ -731,7 +759,9 @@ fn render_startup(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoE
                             .gap_2()
                             .items_center()
                             .justify_between()
-                            .bg(p.surface_code)
+                            .bg(t.bg_elevated)
+                            .border_t_1()
+                            .border_color(t.border_subtle)
                             .child(
                                 v_flex()
                                     .flex_1()
@@ -740,16 +770,17 @@ fn render_startup(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoE
                                     .when(!app.comment.is_empty(), |el2| {
                                         el2.child(
                                             div()
-                                                .text_xs()
-                                                .text_color(p.text_muted)
+                                                .text_size(px(11.))
+                                                .text_color(t.text_secondary)
                                                 .child(app.comment.clone()),
                                         )
                                     })
                                     .when(!app.exec.is_empty(), |el2| {
                                         el2.child(
                                             div()
-                                                .text_xs()
-                                                .text_color(p.text_dim)
+                                                .font_family(mono_exec)
+                                                .text_size(px(11.))
+                                                .text_color(t.text_muted)
                                                 .child(app.exec.clone()),
                                         )
                                     }),
@@ -771,7 +802,7 @@ fn render_startup(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoE
         );
     }
 
-    page.child(list_card)
+    page.child(list_table)
 }
 
 fn shorten_line(text: &str, max_chars: usize) -> String {

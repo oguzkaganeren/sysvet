@@ -13,11 +13,16 @@ use crate::cleaner::format_mb;
 use crate::i18n;
 use crate::model::{CheckResult, Severity};
 use crate::ui::cards::render_check_card;
-use crate::ui::theme::{palette, score_color, temp_color, usage_color};
-use crate::ui::{ActiveTab, DiagnosticsSubTab, MonitorSubTab, ServicesSubTab, StorageSubTab, SysvetView};
+use crate::ui::theme::{
+    Theme, mono_font, score_color, section_label, status_led, temp_color, theme, usage_color,
+};
+use crate::ui::{
+    ActiveTab, DiagnosticsSubTab, MonitorSubTab, ServicesSubTab, StorageSubTab, SysvetView,
+};
 
 pub fn render_overview(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoElement {
-    let p = palette(view.settings.theme);
+    let t = theme(view.settings.theme);
+    let mono = mono_font(cx);
     let lang = view.settings.language;
     let s = i18n::tr(lang);
 
@@ -27,7 +32,7 @@ pub fn render_overview(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl 
         .as_ref()
         .map(|r| r.health_score(&view.settings.ignored_checks))
         .unwrap_or(100);
-    let sc_color = score_color(score, p);
+    let sc_color = score_color(score, t);
 
     let (cpu_pct, cpu_temp, mem_pct, mem_sub) = match &view.monitor_sample {
         Some(m) => {
@@ -37,7 +42,7 @@ pub fn render_overview(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl 
                 m.cpu_total_pct,
                 m.primary_temp_c(),
                 m.mem_pct(),
-                format!("{used_gib:.1} / {total_gib:.1} GiB"),
+                format!("{used_gib:.1}/{total_gib:.1} GiB"),
             )
         }
         None => (0.0, None, 0.0, "—".to_string()),
@@ -80,38 +85,47 @@ pub fn render_overview(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl 
             .any(|c| c.id == "storage.snapshots" && c.severity == Severity::Pass)
     });
 
-    let kpi_strip = h_flex()
+    // Unified 4-cell hairline telemetry strip (no floating card soup)
+    let telemetry_strip = h_flex()
         .w_full()
         .flex_wrap()
-        .gap_2p5()
+        .rounded_md()
+        .overflow_hidden()
+        .bg(t.bg_elevated)
+        .border_1()
+        .border_color(t.border_subtle)
         .child(
             v_flex()
                 .id("ov-kpi-score")
-                .w(px(175.))
+                .w(px(160.))
                 .flex_grow(1.0)
                 .cursor_pointer()
-                .p_3()
-                .gap_1p5()
-                .rounded_lg()
-                .bg(p.surface)
-                .border_1()
-                .border_color(p.border)
+                .px_3()
+                .py_2p5()
+                .gap_1()
+                .border_r_1()
+                .border_b_1()
+                .border_color(t.border_subtle)
+                .hover(move |st| st.bg(t.bg_hover))
                 .on_click(cx.listener(|view, _, _, cx| {
                     view.active_tab = ActiveTab::Diagnostics;
                     cx.notify();
                 }))
                 .child(
-                    div()
-                        .text_xs()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(p.text_dim)
-                        .child(if fail > 0 {
-                            s.status_issues
-                        } else if warn > 0 {
-                            s.status_attention
-                        } else {
-                            s.status_healthy
-                        }),
+                    h_flex()
+                        .items_center()
+                        .justify_between()
+                        .child(section_label(
+                            if fail > 0 {
+                                s.status_issues
+                            } else if warn > 0 {
+                                s.status_attention
+                            } else {
+                                s.status_healthy
+                            },
+                            t,
+                        ))
+                        .child(status_led(sc_color)),
                 )
                 .child(
                     h_flex()
@@ -119,14 +133,21 @@ pub fn render_overview(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl 
                         .gap_1()
                         .child(
                             div()
-                                .text_xl()
-                                .font_weight(FontWeight::BOLD)
+                                .font_family(mono.clone())
+                                .text_size(px(16.))
+                                .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(sc_color)
                                 .child(format!("{score}")),
                         )
-                        .child(div().text_xs().text_color(p.text_dim).child("/ 100")),
+                        .child(
+                            div()
+                                .font_family(mono.clone())
+                                .text_size(px(11.))
+                                .text_color(t.text_muted)
+                                .child("/100"),
+                        ),
                 )
-                .child(bar_track(score as f32 / 100.0, sc_color, p)),
+                .child(bar_track(score as f32 / 100.0, sc_color, t)),
         )
         .child(
             v_flex()
@@ -134,12 +155,13 @@ pub fn render_overview(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl 
                 .w(px(150.))
                 .flex_grow(1.0)
                 .cursor_pointer()
-                .p_3()
-                .gap_1p5()
-                .rounded_lg()
-                .bg(p.surface)
-                .border_1()
-                .border_color(p.border)
+                .px_3()
+                .py_2p5()
+                .gap_1()
+                .border_r_1()
+                .border_b_1()
+                .border_color(t.border_subtle)
+                .hover(move |st| st.bg(t.bg_hover))
                 .on_click(cx.listener(|view, _, _, cx| {
                     view.active_tab = ActiveTab::Monitor;
                     view.monitor_sub = MonitorSubTab::Live;
@@ -150,31 +172,27 @@ pub fn render_overview(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl 
                         .w_full()
                         .items_center()
                         .justify_between()
-                        .child(
-                            div()
-                                .text_xs()
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(p.text_dim)
-                                .child(s.ov_live_cpu),
-                        )
-                        .when_some(cpu_temp, |el, t| {
+                        .child(section_label(s.ov_live_cpu, t))
+                        .when_some(cpu_temp, |el, temp| {
                             el.child(
                                 div()
-                                    .text_xs()
+                                    .font_family(mono.clone())
+                                    .text_size(px(11.))
                                     .font_weight(FontWeight::MEDIUM)
-                                    .text_color(temp_color(t, p))
-                                    .child(format!("{t:.0}°C")),
+                                    .text_color(temp_color(temp, t))
+                                    .child(format!("{temp:.0}°C")),
                             )
                         }),
                 )
                 .child(
                     div()
-                        .text_xl()
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(p.text)
+                        .font_family(mono.clone())
+                        .text_size(px(16.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(t.text_primary)
                         .child(format!("{cpu_pct:.0}%")),
                 )
-                .child(bar_track(cpu_pct / 100.0, usage_color(cpu_pct, p), p)),
+                .child(bar_track(cpu_pct / 100.0, usage_color(cpu_pct, t), t)),
         )
         .child(
             v_flex()
@@ -182,12 +200,13 @@ pub fn render_overview(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl 
                 .w(px(150.))
                 .flex_grow(1.0)
                 .cursor_pointer()
-                .p_3()
-                .gap_1p5()
-                .rounded_lg()
-                .bg(p.surface)
-                .border_1()
-                .border_color(p.border)
+                .px_3()
+                .py_2p5()
+                .gap_1()
+                .border_r_1()
+                .border_b_1()
+                .border_color(t.border_subtle)
+                .hover(move |st| st.bg(t.bg_hover))
                 .on_click(cx.listener(|view, _, _, cx| {
                     view.active_tab = ActiveTab::Monitor;
                     view.monitor_sub = MonitorSubTab::Live;
@@ -198,23 +217,24 @@ pub fn render_overview(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl 
                         .w_full()
                         .items_center()
                         .justify_between()
+                        .child(section_label(s.ov_live_ram, t))
                         .child(
                             div()
-                                .text_xs()
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(p.text_dim)
-                                .child(s.ov_live_ram),
-                        )
-                        .child(div().text_xs().text_color(p.text_muted).child(mem_sub)),
+                                .font_family(mono.clone())
+                                .text_size(px(11.))
+                                .text_color(t.text_muted)
+                                .child(mem_sub),
+                        ),
                 )
                 .child(
                     div()
-                        .text_xl()
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(p.text)
+                        .font_family(mono.clone())
+                        .text_size(px(16.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(t.text_primary)
                         .child(format!("{mem_pct:.0}%")),
                 )
-                .child(bar_track(mem_pct / 100.0, usage_color(mem_pct, p), p)),
+                .child(bar_track(mem_pct / 100.0, usage_color(mem_pct, t), t)),
         )
         .child(
             v_flex()
@@ -222,38 +242,34 @@ pub fn render_overview(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl 
                 .w(px(150.))
                 .flex_grow(1.0)
                 .cursor_pointer()
-                .p_3()
-                .gap_1p5()
-                .rounded_lg()
-                .bg(p.surface)
-                .border_1()
-                .border_color(p.border)
+                .px_3()
+                .py_2p5()
+                .gap_1()
+                .border_b_1()
+                .border_color(t.border_subtle)
+                .hover(move |st| st.bg(t.bg_hover))
                 .on_click(cx.listener(|view, _, _, cx| {
                     view.active_tab = ActiveTab::Cleaner;
                     cx.notify();
                 }))
+                .child(section_label(s.ov_reclaimable, t))
                 .child(
                     div()
-                        .text_xs()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(p.text_dim)
-                        .child(s.ov_reclaimable),
-                )
-                .child(
-                    div()
-                        .text_xl()
-                        .font_weight(FontWeight::BOLD)
+                        .font_family(mono.clone())
+                        .text_size(px(16.))
+                        .font_weight(FontWeight::SEMIBOLD)
                         .text_color(if reclaim_mb >= 1024 {
-                            p.warn
+                            t.warning
                         } else {
-                            p.accent
+                            t.accent
                         })
                         .child(format_mb(reclaim_mb)),
                 )
                 .child(
                     div()
-                        .text_xs()
-                        .text_color(p.text_muted)
+                        .font_family(mono.clone())
+                        .text_size(px(11.))
+                        .text_color(t.text_muted)
                         .child(format!(
                             "{orphan_count} {} · {pacnew_count} {}",
                             s.ov_orphans_lbl, s.ov_pacnew_lbl
@@ -261,54 +277,68 @@ pub fn render_overview(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl 
                 ),
         );
 
-    let action_row = h_flex()
+    // Unified 3-cell hairline quick-modules strip
+    let module_strip = h_flex()
         .w_full()
         .flex_wrap()
-        .gap_2p5()
-        .child(quick_action_card(
+        .rounded_md()
+        .overflow_hidden()
+        .bg(t.bg_surface)
+        .border_1()
+        .border_color(t.border_subtle)
+        .child(module_cell(
             "ov-act-cleaner",
             IconName::BroomSparkles,
             s.ov_cleaner_card,
             format!(
-                "{} {}  ·  {} {}  ·  {} {}",
+                "{} · {orphan_count} {} · {pacnew_count} {}",
                 format_mb(reclaim_mb),
-                s.ov_reclaimable.to_lowercase(),
-                orphan_count,
                 s.ov_orphans_lbl,
-                pacnew_count,
                 s.ov_pacnew_lbl
             ),
             s.ov_cleaner_action,
-            if reclaim_mb >= 1024 { p.warn } else { p.accent },
-            p,
+            if reclaim_mb >= 1024 {
+                t.warning
+            } else {
+                t.accent
+            },
+            true,
+            t,
+            mono.clone(),
             cx.listener(|view, _, _, cx| {
                 view.active_tab = ActiveTab::Cleaner;
                 cx.notify();
             }),
         ))
-        .child(quick_action_card(
+        .child(module_cell(
             "ov-act-services",
             IconName::Server,
             s.ov_services_card,
             format!(
-                "{failed_services} {}  ·  {enabled_startup} {}",
+                "{failed_services} {} · {enabled_startup} {}",
                 s.ov_failed_lbl, s.ov_startup_lbl
             ),
             s.ov_services_action,
-            if failed_services > 0 { p.fail } else { p.pass },
-            p,
-            cx.listener(move |view, _, _, cx| {
+            if failed_services > 0 {
+                t.danger
+            } else {
+                t.success
+            },
+            true,
+            t,
+            mono.clone(),
+            cx.listener(|view, _, _, cx| {
                 view.active_tab = ActiveTab::Services;
                 view.services_sub = ServicesSubTab::Units;
                 cx.notify();
             }),
         ))
-        .child(quick_action_card(
+        .child(module_cell(
             "ov-act-storage",
             IconName::HardDrive,
             s.ov_storage_card,
             format!(
-                "{highest_mount}% max used  ·  {}",
+                "{highest_mount}% max · {}",
                 if has_snapshot_tool {
                     s.ov_snapshots_ok
                 } else {
@@ -316,8 +346,14 @@ pub fn render_overview(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl 
                 }
             ),
             s.ov_storage_action,
-            if highest_mount >= 85 { p.warn } else { p.pass },
-            p,
+            if highest_mount >= 85 {
+                t.warning
+            } else {
+                t.success
+            },
+            false,
+            t,
+            mono,
             cx.listener(|view, _, _, cx| {
                 view.active_tab = ActiveTab::Storage;
                 view.storage_sub = StorageSubTab::Analyzer;
@@ -336,115 +372,127 @@ pub fn render_overview(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl 
         })
         .unwrap_or_default();
 
-    let mut content = v_flex().w_full().gap_4().child(kpi_strip).child(action_row);
+    let mut content = v_flex()
+        .w_full()
+        .gap_3()
+        .child(telemetry_strip)
+        .child(module_strip);
 
     if attention.is_empty() {
         content = content.child(
             h_flex()
                 .w_full()
-                .p_3p5()
-                .gap_3()
+                .px_3()
+                .py_2p5()
+                .gap_2p5()
                 .items_center()
-                .rounded_lg()
-                .bg(p.surface)
+                .rounded_md()
+                .bg(t.bg_elevated)
                 .border_1()
-                .border_color(p.border)
-                .child(Icon::new(IconName::Check).size(px(18.)).text_color(p.pass))
+                .border_color(t.border_subtle)
+                .child(status_led(t.success))
                 .child(
-                    v_flex()
-                        .gap_0p5()
-                        .child(
-                            div()
-                                .text_sm()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(p.text)
-                                .child(s.all_clear_title),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(p.text_muted)
-                                .child(s.all_clear_desc),
-                        ),
+                    div()
+                        .text_size(px(12.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(t.text_primary)
+                        .child(s.all_clear_title),
+                )
+                .child(
+                    div()
+                        .text_size(px(11.))
+                        .text_color(t.text_muted)
+                        .child(s.all_clear_desc),
                 ),
         );
     } else {
         let total_attention = attention.len();
         let preview_cap = 5usize;
-        let mut issues_col = v_flex().w_full().gap_2().child(
-            h_flex()
-                .w_full()
-                .items_center()
-                .justify_between()
-                .child(
-                    div()
-                        .text_xs()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(p.text_dim)
-                        .child(format!("{} ({total_attention})", s.section_attention)),
-                )
-                .when(total_attention > preview_cap, |el| {
-                    el.child(
-                        Button::new("ov-view-all-diag")
-                            .xsmall()
-                            .ghost()
-                            .label(format!("{} ({total_attention}) →", s.view_all_diag))
-                            .on_click(cx.listener(|view, _, _, cx| {
-                                view.active_tab = ActiveTab::Diagnostics;
-                                view.diagnostics_sub = DiagnosticsSubTab::Checks;
-                                view.filter = crate::ui::SeverityFilter::ProblemsOnly;
-                                cx.notify();
-                            })),
-                    )
-                }),
-        );
+        let mut list_box = v_flex()
+            .w_full()
+            .rounded_md()
+            .overflow_hidden()
+            .border_1()
+            .border_color(t.border_subtle);
         for (idx, check) in attention.into_iter().take(preview_cap).enumerate() {
-            issues_col = issues_col.child(render_check_card(view, idx, check, cx));
+            list_box = list_box.child(render_check_card(view, idx, check, cx));
         }
-        content = content.child(issues_col);
+
+        content = content.child(
+            v_flex()
+                .w_full()
+                .gap_1p5()
+                .child(
+                    h_flex()
+                        .w_full()
+                        .items_center()
+                        .justify_between()
+                        .child(section_label(
+                            format!("{} ({total_attention})", s.section_attention),
+                            t,
+                        ))
+                        .when(total_attention > preview_cap, |el| {
+                            el.child(
+                                Button::new("ov-view-all-diag")
+                                    .xsmall()
+                                    .ghost()
+                                    .label(format!("{} ({total_attention}) →", s.view_all_diag))
+                                    .on_click(cx.listener(|view, _, _, cx| {
+                                        view.active_tab = ActiveTab::Diagnostics;
+                                        view.diagnostics_sub = DiagnosticsSubTab::Checks;
+                                        view.filter = crate::ui::SeverityFilter::ProblemsOnly;
+                                        cx.notify();
+                                    })),
+                            )
+                        }),
+                )
+                .child(list_box),
+        );
     }
 
     content
 }
 
-fn bar_track(ratio: f32, color: Hsla, p: crate::ui::theme::Palette) -> impl IntoElement {
+fn bar_track(ratio: f32, color: Hsla, t: Theme) -> impl IntoElement {
     div()
         .w_full()
-        .h(px(4.))
-        .rounded_full()
-        .bg(p.border)
+        .h(px(3.))
+        .rounded_sm()
+        .bg(t.border_subtle)
         .overflow_hidden()
         .child(
             div()
                 .h_full()
                 .w(relative(ratio.clamp(0.02, 1.0)))
-                .rounded_full()
                 .bg(color),
         )
 }
 
 #[allow(clippy::too_many_arguments)]
-fn quick_action_card(
+fn module_cell(
     id: impl Into<ElementId>,
     icon: IconName,
     title: &'static str,
     subtitle: String,
     action_label: &'static str,
-    accent: Hsla,
-    p: crate::ui::theme::Palette,
+    led_color: Hsla,
+    border_right: bool,
+    t: Theme,
+    mono: SharedString,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
     v_flex()
         .id(id)
-        .w(px(210.))
+        .w(px(200.))
         .flex_grow(1.0)
         .cursor_pointer()
-        .p_3p5()
-        .gap_2()
-        .rounded_lg()
-        .bg(p.surface)
-        .border_1()
-        .border_color(p.border)
+        .px_3()
+        .py_2p5()
+        .gap_1()
+        .when(border_right, |el| el.border_r_1())
+        .border_b_1()
+        .border_color(t.border_subtle)
+        .hover(move |st| st.bg(t.bg_hover))
         .on_click(on_click)
         .child(
             h_flex()
@@ -454,33 +502,40 @@ fn quick_action_card(
                 .child(
                     h_flex()
                         .items_center()
-                        .gap_2()
-                        .child(Icon::new(icon).size(px(15.)).text_color(accent))
+                        .gap_1p5()
+                        .child(status_led(led_color))
+                        .child(Icon::new(icon).size(px(13.)).text_color(t.text_secondary))
                         .child(
                             div()
-                                .text_sm()
+                                .text_size(px(12.))
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(p.text)
+                                .text_color(t.text_primary)
                                 .child(title),
                         ),
                 )
                 .child(
                     h_flex()
                         .items_center()
-                        .gap_1()
+                        .gap_0p5()
                         .child(
                             div()
-                                .text_xs()
+                                .text_size(px(11.))
                                 .font_weight(FontWeight::MEDIUM)
-                                .text_color(p.accent)
+                                .text_color(t.accent)
                                 .child(action_label),
                         )
                         .child(
                             Icon::new(IconName::ChevronRight)
-                                .size(px(12.))
-                                .text_color(p.accent),
+                                .size(px(11.))
+                                .text_color(t.accent),
                         ),
                 ),
         )
-        .child(div().text_xs().text_color(p.text_muted).child(subtitle))
+        .child(
+            div()
+                .font_family(mono)
+                .text_size(px(11.))
+                .text_color(t.text_muted)
+                .child(subtitle),
+        )
 }

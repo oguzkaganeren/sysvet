@@ -14,13 +14,16 @@ use gpui_kit::{
 use crate::i18n;
 use crate::monitor::{MonitorSample, SensorKind};
 use crate::ui::accordion::render_accordion;
-use crate::ui::theme::{palette, temp_color, usage_color};
+use crate::ui::theme::{
+    Theme, mono_font, section_label, status_led, temp_color, theme, usage_color,
+};
 use crate::ui::{MonitorSubTab, ProcessSort, SysvetView, sysinfo_view};
 
 pub fn render_monitor(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoElement {
-    let p = palette(view.settings.theme);
+    let t = theme(view.settings.theme);
     let s = i18n::tr(view.settings.language);
-    let is_live_or_procs = matches!(view.monitor_sub, MonitorSubTab::Live | MonitorSubTab::Processes);
+    let is_live_or_procs =
+        matches!(view.monitor_sub, MonitorSubTab::Live | MonitorSubTab::Processes);
 
     let sub_bar = h_flex()
         .w_full()
@@ -31,11 +34,11 @@ pub fn render_monitor(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl I
         .child(
             h_flex()
                 .p_0p5()
-                .rounded_lg()
-                .bg(p.surface)
+                .rounded_sm()
+                .bg(t.bg_elevated)
                 .border_1()
-                .border_color(p.border)
-                .gap_1()
+                .border_color(t.border_subtle)
+                .gap_0p5()
                 .child({
                     let btn = Button::new("mon-tab-live").xsmall().label(s.mon_sub_live);
                     let btn = if view.monitor_sub == MonitorSubTab::Live {
@@ -77,7 +80,7 @@ pub fn render_monitor(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl I
             el.child(
                 h_flex()
                     .items_center()
-                    .gap_1p5()
+                    .gap_1()
                     .child(
                         Button::new("mon-toggle-pause")
                             .xsmall()
@@ -120,22 +123,28 @@ pub fn render_monitor(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl I
 }
 
 fn render_live_panel(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoElement {
-    let p = palette(view.settings.theme);
+    let t = theme(view.settings.theme);
+    let mono = mono_font(cx);
     let s = i18n::tr(view.settings.language);
 
     let Some(sample) = &view.monitor_sample else {
         return v_flex()
             .w_full()
-            .py_12()
+            .py_10()
             .items_center()
             .gap_2()
-            .child(Icon::new(IconName::Activity).size(px(22.)).text_color(p.accent))
-            .child(div().text_sm().text_color(p.text_muted).child(s.scanning));
+            .child(Icon::new(IconName::Activity).size(px(18.)).text_color(t.accent))
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(t.text_muted)
+                    .child(s.scanning),
+            );
     };
 
-    let cpu_color = usage_color(sample.cpu_total_pct, p);
+    let cpu_color = usage_color(sample.cpu_total_pct, t);
     let mem_pct = sample.mem_pct();
-    let mem_color = usage_color(mem_pct, p);
+    let mem_color = usage_color(mem_pct, t);
     let swap_pct = sample.swap_pct();
     let used_gib = sample.mem_used_kib as f64 / (1024.0 * 1024.0);
     let total_gib = sample.mem_total_kib as f64 / (1024.0 * 1024.0);
@@ -143,21 +152,24 @@ fn render_live_panel(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl In
     let swap_used_gib = sample.swap_used_kib as f64 / (1024.0 * 1024.0);
     let swap_total_gib = sample.swap_total_kib as f64 / (1024.0 * 1024.0);
 
-    // Compact top 2-column vitals strip (fits comfortably on 1 screen)
+    // Unified 2-pane split vitals bar separated by 1px hairline
     let top_row = h_flex()
         .w_full()
         .flex_wrap()
-        .gap_2p5()
+        .rounded_md()
+        .overflow_hidden()
+        .bg(t.bg_elevated)
+        .border_1()
+        .border_color(t.border_subtle)
         .child(
             v_flex()
                 .w(px(280.))
                 .flex_grow(1.0)
-                .p_3p5()
+                .p_3()
                 .gap_2()
-                .rounded_lg()
-                .bg(p.surface)
-                .border_1()
-                .border_color(p.border)
+                .border_r_1()
+                .border_b_1()
+                .border_color(t.border_subtle)
                 .child(
                     h_flex()
                         .w_full()
@@ -167,21 +179,16 @@ fn render_live_panel(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl In
                             h_flex()
                                 .items_center()
                                 .gap_1p5()
-                                .child(Icon::new(IconName::Cpu).size(px(14.)).text_color(cpu_color))
-                                .child(
-                                    div()
-                                        .text_sm()
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(p.text)
-                                        .child(s.mon_cpu_title),
-                                ),
+                                .child(status_led(cpu_color))
+                                .child(section_label(s.mon_cpu_title, t)),
                         )
                         .child(
                             div()
-                                .text_xs()
-                                .text_color(p.text_muted)
+                                .font_family(mono.clone())
+                                .text_size(px(11.))
+                                .text_color(t.text_muted)
                                 .child(format!(
-                                    "{}: {:.2} · {:.2} · {:.2}",
+                                    "{} {:.2} · {:.2} · {:.2}",
                                     s.mon_load_lbl,
                                     sample.load_avg[0],
                                     sample.load_avg[1],
@@ -191,23 +198,22 @@ fn render_live_panel(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl In
                 )
                 .child(
                     div()
-                        .text_2xl()
-                        .font_weight(FontWeight::BOLD)
+                        .font_family(mono.clone())
+                        .text_size(px(18.))
+                        .font_weight(FontWeight::SEMIBOLD)
                         .text_color(cpu_color)
                         .child(format!("{:.1}%", sample.cpu_total_pct)),
                 )
-                .child(sparkline_bars(&sample.cpu_history, cpu_color, p)),
+                .child(sparkline_bars(&sample.cpu_history, cpu_color, t)),
         )
         .child(
             v_flex()
                 .w(px(280.))
                 .flex_grow(1.0)
-                .p_3p5()
+                .p_3()
                 .gap_2()
-                .rounded_lg()
-                .bg(p.surface)
-                .border_1()
-                .border_color(p.border)
+                .border_b_1()
+                .border_color(t.border_subtle)
                 .child(
                     h_flex()
                         .w_full()
@@ -217,24 +223,15 @@ fn render_live_panel(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl In
                             h_flex()
                                 .items_center()
                                 .gap_1p5()
-                                .child(
-                                    Icon::new(IconName::MemoryStick)
-                                        .size(px(14.))
-                                        .text_color(mem_color),
-                                )
-                                .child(
-                                    div()
-                                        .text_sm()
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(p.text)
-                                        .child(s.mon_mem_title),
-                                ),
+                                .child(status_led(mem_color))
+                                .child(section_label(s.mon_mem_title, t)),
                         )
                         .child(
                             div()
-                                .text_xs()
-                                .text_color(p.text_muted)
-                                .child(format!("{}: {cached_gib:.1} GiB", s.mon_cached_lbl)),
+                                .font_family(mono.clone())
+                                .text_size(px(11.))
+                                .text_color(t.text_muted)
+                                .child(format!("{} {cached_gib:.1} GiB", s.mon_cached_lbl)),
                         ),
                 )
                 .child(
@@ -243,19 +240,21 @@ fn render_live_panel(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl In
                         .gap_2()
                         .child(
                             div()
-                                .text_2xl()
-                                .font_weight(FontWeight::BOLD)
+                                .font_family(mono.clone())
+                                .text_size(px(18.))
+                                .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(mem_color)
                                 .child(format!("{mem_pct:.0}%")),
                         )
                         .child(
                             div()
-                                .text_xs()
-                                .text_color(p.text_muted)
+                                .font_family(mono.clone())
+                                .text_size(px(11.))
+                                .text_color(t.text_secondary)
                                 .child(format!("{used_gib:.1} / {total_gib:.1} GiB")),
                         ),
                 )
-                .child(sparkline_bars(&sample.mem_history, mem_color, p))
+                .child(sparkline_bars(&sample.mem_history, mem_color, t))
                 .when(swap_total_gib > 0.0, |el| {
                     el.child(
                         h_flex()
@@ -264,8 +263,9 @@ fn render_live_panel(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl In
                             .gap_2()
                             .child(
                                 div()
-                                    .text_xs()
-                                    .text_color(p.text_dim)
+                                    .font_family(mono.clone())
+                                    .text_size(px(11.))
+                                    .text_color(t.text_muted)
                                     .child(format!(
                                         "{} {swap_used_gib:.1}/{swap_total_gib:.1} GiB",
                                         s.mon_swap_lbl
@@ -274,16 +274,15 @@ fn render_live_panel(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl In
                             .child(
                                 div()
                                     .flex_1()
-                                    .h(px(4.))
-                                    .rounded_full()
-                                    .bg(p.border)
+                                    .h(px(3.))
+                                    .rounded_sm()
+                                    .bg(t.border_subtle)
                                     .overflow_hidden()
                                     .child(
                                         div()
                                             .h_full()
                                             .w(relative((swap_pct / 100.0).clamp(0.01, 1.0)))
-                                            .rounded_full()
-                                            .bg(p.info),
+                                            .bg(t.accent),
                                     ),
                             ),
                     )
@@ -292,7 +291,7 @@ fn render_live_panel(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl In
 
     let mut accordions = v_flex().w_full().gap_2();
 
-    // 1. Per-Core CPU Load (collapsed by default)
+    // 1. Per-Core CPU Load
     if !sample.per_core_pct.is_empty() {
         let peak = sample
             .per_core_pct
@@ -306,46 +305,48 @@ fn render_live_panel(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl In
             sample.per_core_pct.len()
         );
         let cores_open = view.expanded_sections.contains("mon_cores");
+        let mono_cores = mono.clone();
         let cores_body = cores_open.then(|| {
             h_flex()
                 .w_full()
                 .flex_wrap()
                 .gap_2()
                 .children(sample.per_core_pct.iter().take(64).enumerate().map(|(idx, pct)| {
-                    let c = usage_color(*pct, p);
+                    let c = usage_color(*pct, t);
                     h_flex()
-                        .w(px(100.))
+                        .w(px(108.))
                         .flex_grow(1.0)
                         .items_center()
                         .gap_1p5()
                         .child(
                             div()
-                                .w(px(24.))
-                                .text_xs()
-                                .text_color(p.text_dim)
-                                .child(format!("C{idx}")),
+                                .w(px(26.))
+                                .font_family(mono_cores.clone())
+                                .text_size(px(11.))
+                                .text_color(t.text_muted)
+                                .child(format!("C{idx:02}")),
                         )
                         .child(
                             div()
                                 .flex_1()
-                                .h(px(5.))
-                                .rounded_full()
-                                .bg(p.border)
+                                .h(px(4.))
+                                .rounded_sm()
+                                .bg(t.border_subtle)
                                 .overflow_hidden()
                                 .child(
                                     div()
                                         .h_full()
                                         .w(relative((*pct / 100.0).clamp(0.03, 1.0)))
-                                        .rounded_full()
                                         .bg(c),
                                 ),
                         )
                         .child(
                             div()
-                                .w(px(28.))
+                                .w(px(30.))
                                 .text_right()
-                                .text_xs()
-                                .text_color(p.text_muted)
+                                .font_family(mono_cores.clone())
+                                .text_size(px(11.))
+                                .text_color(t.text_secondary)
                                 .child(format!("{pct:.0}%")),
                         )
                 }))
@@ -358,13 +359,14 @@ fn render_live_panel(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl In
             cores_summary,
             Some((format!("{:.0}%", sample.cpu_total_pct), cpu_color)),
             cores_open,
-            p,
+            t,
+            mono.clone(),
             cx.listener(|view, _, _, cx| view.toggle_section("mon_cores", cx)),
             cores_body,
         ));
     }
 
-    // 2. GPU Telemetry (collapsed by default)
+    // 2. GPU Telemetry
     if !sample.gpus.is_empty() {
         let gpu_summary = sample
             .gpus
@@ -375,8 +377,8 @@ fn render_live_panel(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl In
                 if let Some(u) = g.util_pct {
                     parts.push(format!("{u}%"));
                 }
-                if let Some(t) = g.temp_c {
-                    parts.push(format!("{t:.0}°C"));
+                if let Some(temp) = g.temp_c {
+                    parts.push(format!("{temp:.0}°C"));
                 }
                 parts.join(" ")
             })
@@ -387,9 +389,9 @@ fn render_live_panel(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl In
             .iter()
             .filter_map(|g| g.temp_c)
             .reduce(f32::max)
-            .map(|t| (format!("{t:.0}°C"), temp_color(t, p)));
+            .map(|temp| (format!("{temp:.0}°C"), temp_color(temp, t)));
         let gpu_open = view.expanded_sections.contains("mon_gpu");
-        let gpu_body = gpu_open.then(|| render_gpu_body(sample, p));
+        let gpu_body = gpu_open.then(|| render_gpu_body(sample, t, mono.clone()));
         accordions = accordions.child(render_accordion(
             "mon-acc-gpu",
             IconName::Gpu,
@@ -397,13 +399,14 @@ fn render_live_panel(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl In
             gpu_summary,
             gpu_badge,
             gpu_open,
-            p,
+            t,
+            mono.clone(),
             cx.listener(|view, _, _, cx| view.toggle_section("mon_gpu", cx)),
             gpu_body,
         ));
     }
 
-    // 3. Temperatures & Fans (collapsed by default)
+    // 3. Temperatures & Fans
     let temp_cnt = sample
         .sensors
         .iter()
@@ -425,9 +428,10 @@ fn render_live_panel(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl In
     } else {
         format!("{temp_cnt} thermal · {fan_cnt} fan")
     };
-    let sensor_badge = max_temp.map(|t| (format!("{t:.0}°C"), temp_color(t, p)));
+    let sensor_badge = max_temp.map(|temp| (format!("{temp:.0}°C"), temp_color(temp, t)));
     let sensors_open = view.expanded_sections.contains("mon_sensors");
-    let sensors_body = sensors_open.then(|| render_sensors_body(sample, s.mon_no_sensors, p));
+    let sensors_body =
+        sensors_open.then(|| render_sensors_body(sample, s.mon_no_sensors, t, mono.clone()));
     accordions = accordions.child(render_accordion(
         "mon-acc-sensors",
         IconName::Thermometer,
@@ -435,7 +439,8 @@ fn render_live_panel(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl In
         sensor_summary,
         sensor_badge,
         sensors_open,
-        p,
+        t,
+        mono,
         cx.listener(|view, _, _, cx| view.toggle_section("mon_sensors", cx)),
         sensors_body,
     ));
@@ -443,53 +448,44 @@ fn render_live_panel(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl In
     v_flex().w_full().gap_3().child(top_row).child(accordions)
 }
 
-fn render_gpu_body(sample: &MonitorSample, p: crate::ui::theme::Palette) -> AnyElement {
-    h_flex()
+fn render_gpu_body(sample: &MonitorSample, t: Theme, mono: SharedString) -> AnyElement {
+    v_flex()
         .w_full()
-        .flex_wrap()
-        .gap_2()
+        .rounded_sm()
+        .overflow_hidden()
+        .border_1()
+        .border_color(t.border_subtle)
         .children(sample.gpus.iter().map(|gpu| {
-            v_flex()
-                .w(px(220.))
-                .flex_grow(1.0)
-                .p_2p5()
-                .gap_1()
-                .rounded_md()
-                .bg(p.surface_code)
-                .border_1()
-                .border_color(p.border)
+            h_flex()
+                .w_full()
+                .flex_wrap()
+                .px_2p5()
+                .py_2()
+                .gap_3()
+                .items_center()
+                .justify_between()
+                .bg(t.bg_elevated)
+                .border_b_1()
+                .border_color(t.border_subtle)
                 .child(
-                    h_flex()
-                        .w_full()
-                        .items_center()
-                        .justify_between()
-                        .child(
-                            div()
-                                .text_xs()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(p.text)
-                                .child(gpu.name.clone()),
-                        )
-                        .when_some(gpu.temp_c, |el, t| {
-                            el.child(
-                                div()
-                                    .text_xs()
-                                    .font_weight(FontWeight::BOLD)
-                                    .text_color(temp_color(t, p))
-                                    .child(format!("{t:.0}°C")),
-                            )
-                        }),
+                    div()
+                        .text_size(px(12.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(t.text_primary)
+                        .child(gpu.name.clone()),
                 )
                 .child(
                     h_flex()
                         .flex_wrap()
-                        .gap_2()
+                        .items_center()
+                        .gap_3()
                         .when_some(gpu.util_pct, |el, u| {
                             el.child(
                                 div()
-                                    .text_xs()
-                                    .text_color(p.accent)
-                                    .child(format!("Load: {u}%")),
+                                    .font_family(mono.clone())
+                                    .text_size(px(11.))
+                                    .text_color(t.accent)
+                                    .child(format!("LOAD {u}%")),
                             )
                         })
                         .when_some(
@@ -497,18 +493,30 @@ fn render_gpu_body(sample: &MonitorSample, p: crate::ui::theme::Palette) -> AnyE
                             |el, (used, total)| {
                                 el.child(
                                     div()
-                                        .text_xs()
-                                        .text_color(p.text_muted)
-                                        .child(format!("VRAM: {used} / {total} MiB")),
+                                        .font_family(mono.clone())
+                                        .text_size(px(11.))
+                                        .text_color(t.text_secondary)
+                                        .child(format!("VRAM {used}/{total} MiB")),
                                 )
                             },
                         )
                         .when_some(gpu.fan_rpm, |el, rpm| {
                             el.child(
                                 div()
-                                    .text_xs()
-                                    .text_color(p.text_muted)
-                                    .child(format!("Fan: {rpm} RPM")),
+                                    .font_family(mono.clone())
+                                    .text_size(px(11.))
+                                    .text_color(t.text_secondary)
+                                    .child(format!("{rpm} RPM")),
+                            )
+                        })
+                        .when_some(gpu.temp_c, |el, temp| {
+                            el.child(
+                                div()
+                                    .font_family(mono.clone())
+                                    .text_size(px(11.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(temp_color(temp, t))
+                                    .child(format!("{temp:.0}°C")),
                             )
                         }),
                 )
@@ -519,41 +527,40 @@ fn render_gpu_body(sample: &MonitorSample, p: crate::ui::theme::Palette) -> AnyE
 fn render_sensors_body(
     sample: &MonitorSample,
     empty_label: &'static str,
-    p: crate::ui::theme::Palette,
+    t: Theme,
+    mono: SharedString,
 ) -> AnyElement {
     if sample.sensors.is_empty() {
         return div()
-            .text_xs()
-            .text_color(p.text_muted)
+            .text_size(px(11.))
+            .text_color(t.text_muted)
             .child(empty_label)
             .into_any_element();
     }
     h_flex()
         .w_full()
         .flex_wrap()
-        .gap_2()
+        .rounded_sm()
+        .overflow_hidden()
+        .border_1()
+        .border_color(t.border_subtle)
         .children(sample.sensors.iter().map(|reading| {
-            let (icon, color, val_str) = match reading.kind {
+            let (color, val_str) = match reading.kind {
                 SensorKind::Temp => (
-                    IconName::Thermometer,
-                    temp_color(reading.value, p),
+                    temp_color(reading.value, t),
                     format!("{:.1} {}", reading.value, reading.unit),
                 ),
-                SensorKind::Fan => (
-                    IconName::Fan,
-                    p.info,
-                    format!("{:.0} {}", reading.value, reading.unit),
-                ),
+                SensorKind::Fan => (t.accent, format!("{:.0} {}", reading.value, reading.unit)),
             };
             h_flex()
-                .w(px(172.))
+                .w(px(190.))
                 .flex_grow(1.0)
                 .px_2p5()
-                .py_2()
-                .rounded_md()
-                .bg(p.surface_code)
-                .border_1()
-                .border_color(p.border)
+                .py_1p5()
+                .bg(t.bg_elevated)
+                .border_r_1()
+                .border_b_1()
+                .border_color(t.border_subtle)
                 .items_center()
                 .justify_between()
                 .gap_2()
@@ -562,27 +569,29 @@ fn render_sensors_body(
                         .min_w_0()
                         .child(
                             div()
-                                .text_xs()
+                                .text_size(px(11.))
                                 .font_weight(FontWeight::MEDIUM)
-                                .text_color(p.text)
+                                .text_color(t.text_primary)
                                 .child(reading.label.clone()),
                         )
                         .child(
                             div()
-                                .text_xs()
-                                .text_color(p.text_dim)
+                                .font_family(mono.clone())
+                                .text_size(px(10.))
+                                .text_color(t.text_muted)
                                 .child(reading.chip.clone()),
                         ),
                 )
                 .child(
                     h_flex()
                         .items_center()
-                        .gap_1()
-                        .child(Icon::new(icon).size(px(12.)).text_color(color))
+                        .gap_1p5()
+                        .child(status_led(color))
                         .child(
                             div()
-                                .text_xs()
-                                .font_weight(FontWeight::BOLD)
+                                .font_family(mono.clone())
+                                .text_size(px(11.))
+                                .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(color)
                                 .child(val_str),
                         ),
@@ -592,15 +601,21 @@ fn render_sensors_body(
 }
 
 fn render_processes_tab(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl IntoElement {
-    let p = palette(view.settings.theme);
+    let t = theme(view.settings.theme);
+    let mono = mono_font(cx);
     let s = i18n::tr(view.settings.language);
 
     let Some(sample) = &view.monitor_sample else {
         return v_flex()
             .w_full()
-            .py_12()
+            .py_10()
             .items_center()
-            .child(div().text_sm().text_color(p.text_muted).child(s.scanning));
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(t.text_muted)
+                    .child(s.scanning),
+            );
     };
 
     let proc_query = view.search_query.trim().to_lowercase();
@@ -638,8 +653,8 @@ fn render_processes_tab(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl
         .gap_2()
         .child(
             div()
-                .text_xs()
-                .text_color(p.text_dim)
+                .text_size(px(11.))
+                .text_color(t.text_muted)
                 .child(s.mon_proc_click_hint),
         )
         .child(
@@ -647,14 +662,14 @@ fn render_processes_tab(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl
                 .flex_wrap()
                 .items_center()
                 .gap_1p5()
-                .child(div().w(px(170.)).child(Input::new(&view.search_input).small()))
+                .child(div().w(px(180.)).child(Input::new(&view.search_input).small()))
                 .child(
                     h_flex()
                         .p_0p5()
-                        .rounded_md()
-                        .bg(p.surface)
+                        .rounded_sm()
+                        .bg(t.bg_elevated)
                         .border_1()
-                        .border_color(p.border)
+                        .border_color(t.border_subtle)
                         .gap_0p5()
                         .child({
                             let b = Button::new("proc-sort-cpu").xsmall().label(s.mon_sort_cpu);
@@ -686,25 +701,27 @@ fn render_processes_tab(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl
     let self_pid = std::process::id();
     let table = v_flex()
         .w_full()
-        .rounded_lg()
-        .bg(p.surface)
+        .rounded_md()
+        .bg(t.bg_surface)
         .border_1()
-        .border_color(p.border)
+        .border_color(t.border_subtle)
         .overflow_hidden()
         .child(
             h_flex()
                 .w_full()
+                .h_7()
                 .px_3()
-                .py_2()
+                .bg(t.bg_elevated)
                 .border_b_1()
-                .border_color(p.border)
-                .text_xs()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(p.text_dim)
-                .child(div().w(px(60.)).child(s.mon_proc_pid))
+                .border_color(t.border_subtle)
+                .items_center()
+                .text_size(px(10.))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(t.text_muted)
+                .child(div().w(px(64.)).child(s.mon_proc_pid))
                 .child(div().flex_1().min_w_0().child(s.mon_proc_name))
                 .child(div().w(px(64.)).text_right().child(s.mon_proc_cpu))
-                .child(div().w(px(80.)).text_right().child(s.mon_proc_mem))
+                .child(div().w(px(84.)).text_right().child(s.mon_proc_mem))
                 .child(div().w(px(22.))),
         )
         .children(procs.into_iter().map(|pr| {
@@ -713,21 +730,22 @@ fn render_processes_tab(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl
             v_flex()
                 .w_full()
                 .border_b_1()
-                .border_color(p.border.opacity(0.45))
+                .border_color(t.border_subtle)
                 .child(
                     h_flex()
                         .id(SharedString::from(format!("proc-row-{pid}")))
                         .w_full()
+                        .h_7()
                         .px_3()
-                        .py_2()
                         .cursor_pointer()
                         .items_center()
                         .gap_2()
                         .bg(if expanded {
-                            p.surface_code
+                            t.bg_selected
                         } else {
                             gpui_kit::transparent_black()
                         })
+                        .when(!expanded, |el| el.hover(move |st| st.bg(t.bg_hover)))
                         .on_click(cx.listener(move |view, _, _, cx| {
                             if view.expanded_process_pid == Some(pid) {
                                 view.expanded_process_pid = None;
@@ -738,39 +756,43 @@ fn render_processes_tab(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl
                         }))
                         .child(
                             div()
-                                .w(px(60.))
-                                .text_xs()
-                                .text_color(p.text_dim)
+                                .w(px(64.))
+                                .font_family(mono.clone())
+                                .text_size(px(11.))
+                                .text_color(t.text_muted)
                                 .child(format!("{pid}")),
                         )
                         .child(
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .text_xs()
+                                .truncate()
+                                .text_size(px(12.))
                                 .font_weight(FontWeight::MEDIUM)
-                                .text_color(p.text)
+                                .text_color(t.text_primary)
                                 .child(pr.name.clone()),
                         )
                         .child(
                             div()
                                 .w(px(64.))
                                 .text_right()
-                                .text_xs()
+                                .font_family(mono.clone())
+                                .text_size(px(11.))
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(if pr.cpu_pct >= 25.0 {
-                                    p.warn
+                                    t.warning
                                 } else {
-                                    p.text_muted
+                                    t.text_secondary
                                 })
                                 .child(format!("{:.1}%", pr.cpu_pct)),
                         )
                         .child(
                             div()
-                                .w(px(80.))
+                                .w(px(84.))
                                 .text_right()
-                                .text_xs()
-                                .text_color(p.text_muted)
+                                .font_family(mono.clone())
+                                .text_size(px(11.))
+                                .text_color(t.text_secondary)
                                 .child(format!("{:.0} MiB", pr.mem_mib)),
                         )
                         .child(
@@ -781,7 +803,7 @@ fn render_processes_tab(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl
                                     IconName::ChevronDown
                                 })
                                 .size(px(12.))
-                                .text_color(p.text_dim),
+                                .text_color(t.text_muted),
                             ),
                         ),
                 )
@@ -795,13 +817,16 @@ fn render_processes_tab(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl
                             .gap_2()
                             .items_center()
                             .justify_between()
-                            .bg(p.surface_code)
+                            .bg(t.bg_elevated)
+                            .border_t_1()
+                            .border_color(t.border_subtle)
                             .child(
                                 div()
                                     .flex_1()
                                     .min_w_0()
-                                    .text_xs()
-                                    .text_color(p.text_muted)
+                                    .font_family(mono.clone())
+                                    .text_size(px(11.))
+                                    .text_color(t.text_secondary)
                                     .child(if pr.cmdline.is_empty() {
                                         pr.name.clone()
                                     } else {
@@ -812,7 +837,7 @@ fn render_processes_tab(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl
                                 el2.child(
                                     h_flex()
                                         .items_center()
-                                        .gap_1p5()
+                                        .gap_1()
                                         .child(
                                             Button::new(SharedString::from(format!(
                                                 "proc-term-{pid}"
@@ -841,39 +866,25 @@ fn render_processes_tab(view: &SysvetView, cx: &mut Context<SysvetView>) -> impl
                 })
         }));
 
-    v_flex().w_full().gap_2p5().child(toolbar).child(table)
+    v_flex().w_full().gap_2().child(toolbar).child(table)
 }
 
-fn sparkline_bars(
-    history: &[f32],
-    color: Hsla,
-    p: crate::ui::theme::Palette,
-) -> impl IntoElement {
+fn sparkline_bars(history: &[f32], color: Hsla, t: Theme) -> impl IntoElement {
     let slots = 30usize;
     let pad = slots.saturating_sub(history.len());
     h_flex()
         .w_full()
-        .h(px(46.))
+        .h(px(40.))
         .p_1()
         .gap(px(2.))
         .items_end()
-        .rounded_md()
-        .bg(p.surface_code)
+        .rounded_sm()
+        .bg(t.bg_base)
         .border_1()
-        .border_color(p.border)
-        .children((0..pad).map(|_| {
-            div()
-                .flex_1()
-                .h(px(2.))
-                .rounded_sm()
-                .bg(p.border.opacity(0.6))
-        }))
+        .border_color(t.border_subtle)
+        .children((0..pad).map(|_| div().flex_1().h(px(2.)).bg(t.border_subtle)))
         .children(history.iter().copied().rev().take(slots).rev().map(|val| {
             let ratio = (val / 100.0).clamp(0.05, 1.0);
-            div()
-                .flex_1()
-                .h(relative(ratio))
-                .rounded_sm()
-                .bg(color.opacity(0.85))
+            div().flex_1().h(relative(ratio)).bg(color.opacity(0.85))
         }))
 }
