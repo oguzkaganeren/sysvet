@@ -1,7 +1,10 @@
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
+
+static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -66,7 +69,21 @@ impl AppSettings {
         let Ok(raw) = fs::read_to_string(path) else {
             return Self::default();
         };
-        serde_json::from_str(&raw).unwrap_or_default()
+        serde_json::from_str::<Self>(&raw)
+            .map(Self::sanitized)
+            .unwrap_or_default()
+    }
+
+    pub fn sanitized(mut self) -> Self {
+        self.ignored_checks = self
+            .ignored_checks
+            .into_iter()
+            .map(|id| id.trim().to_string())
+            .filter(|id| !id.is_empty())
+            .collect();
+        self.ignored_checks.sort();
+        self.ignored_checks.dedup();
+        self
     }
 
     pub fn save(&self) -> std::io::Result<()> {
@@ -81,19 +98,39 @@ impl AppSettings {
             fs::create_dir_all(parent)?;
         }
         let data = serde_json::to_string_pretty(self)?;
-        fs::write(path, data)
+        let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let file_name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("config.json");
+        let tmp_path = path.with_file_name(format!(".{file_name}.tmp.{}.{seq}", std::process::id()));
+        if let Err(err) = fs::write(&tmp_path, data) {
+            let _ = fs::remove_file(&tmp_path);
+            return Err(err);
+        }
+        if let Err(err) = fs::rename(&tmp_path, path) {
+            let _ = fs::remove_file(&tmp_path);
+            return Err(err);
+        }
+        Ok(())
     }
 
     pub fn is_ignored(&self, check_id: &str) -> bool {
-        self.ignored_checks.iter().any(|id| id == check_id)
+        let needle = check_id.trim();
+        self.ignored_checks.iter().any(|id| id == needle)
     }
 
     pub fn toggle_ignored(&mut self, check_id: &str) {
-        if let Some(pos) = self.ignored_checks.iter().position(|id| id == check_id) {
+        let trimmed = check_id.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        if let Some(pos) = self.ignored_checks.iter().position(|id| id == trimmed) {
             self.ignored_checks.remove(pos);
         } else {
-            self.ignored_checks.push(check_id.to_string());
+            self.ignored_checks.push(trimmed.to_string());
             self.ignored_checks.sort();
+            self.ignored_checks.dedup();
         }
     }
 }
@@ -118,5 +155,32 @@ mod tests {
 
         assert_eq!(loaded, settings);
         assert!(loaded.is_ignored("hygiene.firewall"));
+    }
+
+    #[test]
+    fn load_sanitizes_ignored_checks_and_save_leaves_no_temp_files() {
+        let dir = std::env::temp_dir().join(format!("sysvet-settings-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.json");
+        fs::write(
+            &path,
+            r#"{"ignored_checks":["  hygiene.firewall ","","arch.news","hygiene.firewall","   "]}"#,
+        )
+        .unwrap();
+
+        let mut loaded = AppSettings::load_from(&path);
+        assert_eq!(
+            loaded.ignored_checks,
+            vec!["arch.news".to_string(), "hygiene.firewall".to_string()]
+        );
+
+        loaded.toggle_ignored("   ");
+        loaded.toggle_ignored(" arch.news ");
+        assert_eq!(loaded.ignored_checks, vec!["hygiene.firewall".to_string()]);
+
+        loaded.save_to(&path).unwrap();
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+        let _ = fs::remove_dir_all(&dir);
     }
 }
