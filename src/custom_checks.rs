@@ -86,39 +86,62 @@ pub fn run_custom_checks_from(path: &Path) -> Vec<CheckResult> {
     specs.into_iter().map(evaluate_spec).collect()
 }
 
+fn unescape_proc_mount_path(raw: &str) -> String {
+    raw.replace("\\040", " ")
+        .replace("\\011", "\t")
+        .replace("\\012", "\n")
+        .replace("\\134", "\\")
+}
+
+fn is_mount_present_in(mounts_content: &str, target: &str) -> bool {
+    let normalized_target = target.trim();
+    if normalized_target.is_empty() {
+        return false;
+    }
+    mounts_content.lines().any(|line| {
+        line.split_whitespace()
+            .nth(1)
+            .is_some_and(|mp| unescape_proc_mount_path(mp) == normalized_target)
+    })
+}
+
 fn evaluate_spec(spec: CustomCheckSpec) -> CheckResult {
     let (ok, ok_msg, fail_msg) = match &spec.kind {
         CustomCheckKind::ServiceActive { unit, user } => {
-            let args: Vec<&str> = if *user {
-                vec!["--user", "is-active", unit.as_str()]
+            let trimmed = unit.trim();
+            if trimmed.is_empty() || trimmed.starts_with('-') {
+                (
+                    false,
+                    String::new(),
+                    format!("Invalid service unit name '{unit}'"),
+                )
             } else {
-                vec!["is-active", unit.as_str()]
-            };
-            let active = run_cmd("systemctl", &args)
-                .is_some_and(|o| o.stdout.trim() == "active");
-            (
-                active,
-                format!("Service {unit} is active"),
-                format!("Service {unit} is not active"),
-            )
+                let args: Vec<&str> = if *user {
+                    vec!["--user", "is-active", "--", trimmed]
+                } else {
+                    vec!["is-active", "--", trimmed]
+                };
+                let active = run_cmd("systemctl", &args)
+                    .is_some_and(|o| o.stdout.trim() == "active");
+                (
+                    active,
+                    format!("Service {trimmed} is active"),
+                    format!("Service {trimmed} is not active"),
+                )
+            }
         }
         CustomCheckKind::PathExists { path } => {
-            let exists = Path::new(path).exists();
+            let trimmed = path.trim();
+            let exists = !trimmed.is_empty() && Path::new(trimmed).exists();
             (
                 exists,
-                format!("Path {path} exists"),
-                format!("Path {path} was not found"),
+                format!("Path {trimmed} exists"),
+                format!("Path {trimmed} was not found"),
             )
         }
         CustomCheckKind::MountPresent { mount_point } => {
             let mounted = fs::read_to_string("/proc/mounts")
-                .map(|m| {
-                    m.lines().any(|l| {
-                        l.split_whitespace()
-                            .nth(1)
-                            .is_some_and(|mp| mp == mount_point)
-                    })
-                })
+                .map(|m| is_mount_present_in(&m, mount_point))
                 .unwrap_or(false);
             (
                 mounted,
@@ -127,12 +150,21 @@ fn evaluate_spec(spec: CustomCheckSpec) -> CheckResult {
             )
         }
         CustomCheckKind::CommandSucceeds { command } => {
-            let passed = run_cmd("bash", &["-c", command]).is_some_and(|o| o.success);
-            (
-                passed,
-                format!("Command succeeded: {command}"),
-                format!("Command failed: {command}"),
-            )
+            let trimmed = command.trim();
+            if trimmed.is_empty() {
+                (
+                    false,
+                    String::new(),
+                    "Empty command in custom check".to_string(),
+                )
+            } else {
+                let passed = run_cmd("bash", &["-c", trimmed]).is_some_and(|o| o.success);
+                (
+                    passed,
+                    format!("Command succeeded: {trimmed}"),
+                    format!("Command failed: {trimmed}"),
+                )
+            }
         }
     };
 
@@ -188,5 +220,41 @@ mod tests {
         assert_eq!(results.len(), 2);
         assert_eq!(results[0].severity, Severity::Pass);
         assert_eq!(results[1].severity, Severity::Fail);
+    }
+
+    #[test]
+    fn mount_matcher_unescapes_spaces_and_rejects_invalid_service_unit() {
+        let mounts = "/dev/sda1 / ext4 rw 0 0\n/dev/sdb1 /mnt/My\\040Backup\\040Drive btrfs rw 0 0\n";
+        assert!(is_mount_present_in(mounts, "/"));
+        assert!(is_mount_present_in(mounts, "/mnt/My Backup Drive"));
+        assert!(!is_mount_present_in(mounts, "/mnt/Missing"));
+        assert!(!is_mount_present_in(mounts, "   "));
+
+        let bad_unit = evaluate_spec(CustomCheckSpec {
+            id: "custom.bad_unit".into(),
+            title: "Bad unit".into(),
+            kind: CustomCheckKind::ServiceActive {
+                unit: "--help".into(),
+                user: false,
+            },
+            fail_severity: Severity::Fail,
+            fix_hint: None,
+            fix_command: None,
+        });
+        assert_eq!(bad_unit.severity, Severity::Fail);
+        assert!(bad_unit.summary.contains("Invalid service unit"));
+
+        let empty_cmd = evaluate_spec(CustomCheckSpec {
+            id: "custom.empty_cmd".into(),
+            title: "Empty cmd".into(),
+            kind: CustomCheckKind::CommandSucceeds {
+                command: "   ".into(),
+            },
+            fail_severity: Severity::Warn,
+            fix_hint: None,
+            fix_command: None,
+        });
+        assert_eq!(empty_cmd.severity, Severity::Warn);
+        assert!(empty_cmd.summary.contains("Empty command"));
     }
 }
