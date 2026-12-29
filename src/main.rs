@@ -35,7 +35,7 @@ fn print_usage() {
     println!("  sysvet --tray               Run as a background system tray status icon");
     println!("  sysvet --smart              Run privileged NVMe/SATA SMART disk scan");
     println!("  sysvet --arch-news          Check Arch Linux news for manual-intervention notices");
-    println!("  sysvet --pre-update         Check system readiness before updating");
+    println!("  sysvet --pre-update [--json] Check system readiness before updating");
     println!("  sysvet --init-custom-checks Create ~/.config/sysvet/custom_checks.json starter");
     println!("  sysvet --check              Run diagnostics and print a terminal summary");
     println!("  sysvet --check --json       Run diagnostics and output JSON");
@@ -44,36 +44,61 @@ fn print_usage() {
     println!("  sysvet --export-html <file> Export a standalone HTML diagnostic report");
     println!("  sysvet --enable-autostart   Enable post-boot health check on login");
     println!("  sysvet --disable-autostart  Disable post-boot health check on login");
-    println!("  sysvet --help               Show this help message");
+    println!("  sysvet -V, --version        Show version information");
+    println!("  sysvet -h, --help           Show this help message");
 }
 
-fn parse_tab_arg(args: &[String]) -> Option<ui::ActiveTab> {
+fn parse_tab_name(name: &str) -> Option<ui::ActiveTab> {
+    match name.trim().to_lowercase().as_str() {
+        "overview" | "all" => Some(ui::ActiveTab::Overview),
+        "monitor" | "sysinfo" | "system" | "info" => Some(ui::ActiveTab::Monitor),
+        "cleaner" | "maintenance" | "cleanup" | "pre-update" => Some(ui::ActiveTab::Cleaner),
+        "storage" | "disk" | "snapshots" | "smart" => Some(ui::ActiveTab::Storage),
+        "services" | "systemd" | "startup" => Some(ui::ActiveTab::Services),
+        "diagnostics" | "health" | "kernel" | "boot" | "drivers" | "performance" | "gaming"
+        | "security" | "hygiene" | "packages" | "logs" | "history" => {
+            Some(ui::ActiveTab::Diagnostics)
+        }
+        "settings" => Some(ui::ActiveTab::Settings),
+        _ => None,
+    }
+}
+
+fn parse_tab_arg(args: &[String]) -> Result<Option<ui::ActiveTab>, String> {
     let mut iter = args.iter();
     while let Some(arg) = iter.next() {
-        let val = if let Some(rest) = arg.strip_prefix("--tab=") {
-            Some(rest)
-        } else if arg == "--tab" {
-            iter.next().map(String::as_str)
-        } else {
-            None
-        };
-        if let Some(name) = val {
-            return match name.to_lowercase().as_str() {
-                "overview" | "all" => Some(ui::ActiveTab::Overview),
-                "monitor" | "sysinfo" | "system" | "info" => Some(ui::ActiveTab::Monitor),
-                "cleaner" | "maintenance" | "cleanup" | "pre-update" => Some(ui::ActiveTab::Cleaner),
-                "storage" | "disk" | "snapshots" | "smart" => Some(ui::ActiveTab::Storage),
-                "services" | "systemd" | "startup" => Some(ui::ActiveTab::Services),
-                "diagnostics" | "health" | "kernel" | "boot" | "drivers" | "performance"
-                | "gaming" | "security" | "hygiene" | "packages" | "logs" | "history" => {
-                    Some(ui::ActiveTab::Diagnostics)
-                }
-                "settings" => Some(ui::ActiveTab::Settings),
-                _ => None,
+        if let Some(rest) = arg.strip_prefix("--tab=") {
+            return parse_tab_name(rest)
+                .map(Some)
+                .ok_or_else(|| format!("Unknown tab '{rest}'"));
+        }
+        if arg == "--tab" {
+            let Some(next) = iter.next() else {
+                return Err("Missing tab name after --tab".to_string());
             };
+            return parse_tab_name(next)
+                .map(Some)
+                .ok_or_else(|| format!("Unknown tab '{next}'"));
         }
     }
-    None
+    Ok(None)
+}
+
+fn format_pre_update_json(gate: &maintenance::PreUpdateGate) -> Result<String, serde_json::Error> {
+    let items: Vec<_> = gate
+        .items
+        .iter()
+        .map(|(ok, msg)| {
+            serde_json::json!({
+                "ok": ok,
+                "message": msg,
+            })
+        })
+        .collect();
+    serde_json::to_string_pretty(&serde_json::json!({
+        "ready": gate.ready,
+        "items": items,
+    }))
 }
 
 fn main() -> ExitCode {
@@ -84,14 +109,27 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
 
-    if let Some(tab) = parse_tab_arg(&args) {
-        ui::run_gui(tab);
-        return ExitCode::SUCCESS;
-    }
-
     if args.iter().any(|a| a == "-h" || a == "--help") {
         print_usage();
         return ExitCode::SUCCESS;
+    }
+
+    if args.iter().any(|a| a == "-V" || a == "--version") {
+        println!("sysvet {}", env!("CARGO_PKG_VERSION"));
+        return ExitCode::SUCCESS;
+    }
+
+    match parse_tab_arg(&args) {
+        Ok(Some(tab)) => {
+            ui::run_gui(tab);
+            return ExitCode::SUCCESS;
+        }
+        Ok(None) => {}
+        Err(err) => {
+            eprintln!("{err}");
+            print_usage();
+            return ExitCode::from(2);
+        }
     }
 
     if let Some(pos) = args.iter().position(|a| a == "--export-html") {
@@ -113,16 +151,26 @@ fn main() -> ExitCode {
     if args.iter().any(|a| a == "--pre-update") {
         let report = checks::run_all_checks();
         let gate = maintenance::evaluate_pre_update_gate(&report);
-        println!(
-            "Pre-Update Check: {}",
-            if gate.ready {
-                "READY TO UPDATE"
-            } else {
-                "REVIEW BEFORE UPDATING"
+        if args.iter().any(|a| a == "--json") {
+            match format_pre_update_json(&gate) {
+                Ok(text) => println!("{text}"),
+                Err(err) => {
+                    eprintln!("Failed to serialize pre-update result: {err}");
+                    return ExitCode::from(2);
+                }
             }
-        );
-        for (ok, msg) in &gate.items {
-            println!("  [{}] {msg}", if *ok { "OK" } else { "!!" });
+        } else {
+            println!(
+                "Pre-Update Check: {}",
+                if gate.ready {
+                    "READY TO UPDATE"
+                } else {
+                    "REVIEW BEFORE UPDATING"
+                }
+            );
+            for (ok, msg) in &gate.items {
+                println!("  [{}] {msg}", if *ok { "OK" } else { "!!" });
+            }
         }
         return if gate.ready {
             ExitCode::SUCCESS
@@ -210,4 +258,39 @@ fn main() -> ExitCode {
     eprintln!("Unknown arguments: {}", args.join(" "));
     print_usage();
     ExitCode::from(2)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn s(items: &[&str]) -> Vec<String> {
+        items.iter().map(|v| (*v).to_string()).collect()
+    }
+
+    #[test]
+    fn parse_tab_arg_validates_known_and_invalid_tabs() {
+        assert_eq!(parse_tab_arg(&s(&["--tab", "cleaner"])), Ok(Some(ui::ActiveTab::Cleaner)));
+        assert_eq!(parse_tab_arg(&s(&["--tab=Storage"])), Ok(Some(ui::ActiveTab::Storage)));
+        assert_eq!(parse_tab_arg(&s(&["--check"])), Ok(None));
+        assert!(parse_tab_arg(&s(&["--tab"])).is_err());
+        assert!(parse_tab_arg(&s(&["--tab", "nonexistent"])).is_err());
+        assert!(parse_tab_arg(&s(&["--tab=bogus"])).is_err());
+    }
+
+    #[test]
+    fn format_pre_update_json_serializes_ready_and_items() {
+        let gate = maintenance::PreUpdateGate {
+            ready: false,
+            items: vec![
+                (true, "DB unlocked".to_string()),
+                (false, "/boot low space".to_string()),
+            ],
+        };
+        let json = format_pre_update_json(&gate).unwrap();
+        let val: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(val["ready"], false);
+        assert_eq!(val["items"][0]["ok"], true);
+        assert_eq!(val["items"][1]["message"], "/boot low space");
+    }
 }

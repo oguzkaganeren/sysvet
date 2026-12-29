@@ -43,7 +43,8 @@ sysvet --check
 sysvet --check --json
 sysvet --check --markdown
 sysvet --export-html report.html
-sysvet --pre-update
+sysvet --pre-update [--json]
+sysvet --version
 
 # On-demand deep checks & custom checks template
 sysvet --smart
