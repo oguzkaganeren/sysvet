@@ -1,15 +1,63 @@
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::model::{DiagnosticReport, Severity};
 use crate::settings::{AppSettings, NotifyLevel};
 
 const DESKTOP_FILENAME: &str = "sysvet-check.desktop";
+static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 pub fn autostart_path() -> Option<PathBuf> {
     let base = dirs::config_dir()?;
     Some(base.join("autostart").join(DESKTOP_FILENAME))
+}
+
+fn escape_desktop_exec_arg(arg: &str) -> String {
+    let cleaned: String = arg.chars().filter(|&c| c != '\n' && c != '\r').collect();
+    let needs_quotes = cleaned.is_empty()
+        || cleaned.chars().any(|c| {
+            c.is_whitespace()
+                || matches!(
+                    c,
+                    '"' | '\'' | '\\' | '>' | '<' | '~' | '|' | '&' | ';' | '$' | '*' | '?' | '#'
+                        | '(' | ')' | '`'
+                )
+        });
+    if !needs_quotes {
+        return cleaned.replace('%', "%%");
+    }
+    let mut out = String::with_capacity(cleaned.len() + 2);
+    out.push('"');
+    for ch in cleaned.chars() {
+        match ch {
+            '\\' | '"' | '`' | '$' => {
+                out.push('\\');
+                out.push(ch);
+            }
+            '%' => out.push_str("%%"),
+            _ => out.push(ch),
+        }
+    }
+    out.push('"');
+    out
+}
+
+fn format_autostart_entry(exec_path: &str) -> String {
+    let escaped = escape_desktop_exec_arg(exec_path);
+    format!(
+        "[Desktop Entry]\n\
+         Type=Application\n\
+         Name=sysvet Post-Boot Health Check\n\
+         Comment=Checks Linux system health after boot and notifies on regressions\n\
+         Exec={escaped} --check --notify\n\
+         Icon=sysvet\n\
+         Terminal=false\n\
+         Categories=System;Utility;\n\
+         X-GNOME-Autostart-enabled=true\n\
+         X-GNOME-Autostart-Delay=15\n"
+    )
 }
 
 pub fn set_autostart_enabled(enabled: bool) -> std::io::Result<()> {
@@ -33,20 +81,21 @@ pub fn set_autostart_enabled(enabled: bool) -> std::io::Result<()> {
         .and_then(|p| p.to_str().map(str::to_string))
         .unwrap_or_else(|| "sysvet".to_string());
 
-    let content = format!(
-        "[Desktop Entry]\n\
-         Type=Application\n\
-         Name=sysvet Post-Boot Health Check\n\
-         Comment=Checks Linux system health after boot and notifies on regressions\n\
-         Exec={exec_path} --check --notify\n\
-         Icon=sysvet\n\
-         Terminal=false\n\
-         Categories=System;Utility;\n\
-         X-GNOME-Autostart-enabled=true\n\
-         X-GNOME-Autostart-Delay=15\n"
-    );
-
-    fs::write(&path, content)
+    let content = format_autostart_entry(&exec_path);
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp_path = path.with_file_name(format!(
+        ".{DESKTOP_FILENAME}.tmp.{}.{seq}",
+        std::process::id()
+    ));
+    if let Err(err) = fs::write(&tmp_path, content) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(err);
+    }
+    if let Err(err) = fs::rename(&tmp_path, &path) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(err);
+    }
+    Ok(())
 }
 
 pub fn maybe_notify(report: &DiagnosticReport, settings: &AppSettings) {
@@ -124,4 +173,19 @@ fn send_desktop_notification(title: &str, body: &str, urgent: bool) {
             body,
         ])
         .status();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn autostart_entry_escapes_spaces_percent_and_newlines() {
+        let plain = format_autostart_entry("/usr/bin/sysvet");
+        assert!(plain.contains("Exec=/usr/bin/sysvet --check --notify\n"));
+
+        let tricky = format_autostart_entry("/opt/My 100% Apps/sysvet\nExec=evil");
+        assert!(tricky.contains("Exec=\"/opt/My 100%% Apps/sysvetExec=evil\" --check --notify\n"));
+        assert!(!tricky.contains("\nExec=evil"));
+    }
 }
