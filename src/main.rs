@@ -22,9 +22,30 @@ mod tray;
 mod ui;
 
 use std::env;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use settings::AppSettings;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum CliAction {
+    Gui(ui::ActiveTab),
+    Help,
+    Version,
+    Tray,
+    Smart,
+    ArchNews,
+    PreUpdate { json: bool },
+    InitCustomChecks,
+    EnableAutostart,
+    DisableAutostart,
+    ExportHtml(PathBuf),
+    Check {
+        json: bool,
+        markdown: bool,
+        notify: bool,
+    },
+}
 
 fn print_usage() {
     println!("sysvet — Linux system health & maintenance desktop application");
@@ -64,24 +85,178 @@ fn parse_tab_name(name: &str) -> Option<ui::ActiveTab> {
     }
 }
 
-fn parse_tab_arg(args: &[String]) -> Result<Option<ui::ActiveTab>, String> {
-    let mut iter = args.iter();
-    while let Some(arg) = iter.next() {
-        if let Some(rest) = arg.strip_prefix("--tab=") {
-            return parse_tab_name(rest)
-                .map(Some)
-                .ok_or_else(|| format!("Unknown tab '{rest}'"));
-        }
-        if arg == "--tab" {
-            let Some(next) = iter.next() else {
-                return Err("Missing tab name after --tab".to_string());
-            };
-            return parse_tab_name(next)
-                .map(Some)
-                .ok_or_else(|| format!("Unknown tab '{next}'"));
+fn parse_cli_args(args: &[String]) -> Result<CliAction, String> {
+    if args.is_empty() {
+        return Ok(CliAction::Gui(ui::ActiveTab::Overview));
+    }
+    if args.iter().any(|a| a == "-h" || a == "--help") {
+        return Ok(CliAction::Help);
+    }
+    if args.iter().any(|a| a == "-V" || a == "--version") {
+        return Ok(CliAction::Version);
+    }
+
+    let mut tab: Option<ui::ActiveTab> = None;
+    let mut tray = false;
+    let mut smart = false;
+    let mut arch_news = false;
+    let mut pre_update = false;
+    let mut init_custom_checks = false;
+    let mut enable_autostart = false;
+    let mut disable_autostart = false;
+    let mut export_html: Option<PathBuf> = None;
+    let mut check = false;
+    let mut json = false;
+    let mut markdown = false;
+    let mut notify = false;
+
+    let mut idx = 0;
+    while idx < args.len() {
+        let arg = args[idx].as_str();
+        match arg {
+            "--tab" => {
+                let Some(next) = args.get(idx + 1) else {
+                    return Err("Missing tab name after --tab".to_string());
+                };
+                tab = Some(parse_tab_name(next).ok_or_else(|| format!("Unknown tab '{next}'"))?);
+                idx += 2;
+            }
+            "--export-html" => match args.get(idx + 1).map(|s| s.trim()) {
+                Some(next) if !next.is_empty() && !next.starts_with('-') => {
+                    export_html = Some(PathBuf::from(next));
+                    idx += 2;
+                }
+                _ => return Err("Missing output file path after --export-html".to_string()),
+            },
+            "--tray" => {
+                tray = true;
+                idx += 1;
+            }
+            "--smart" => {
+                smart = true;
+                idx += 1;
+            }
+            "--arch-news" => {
+                arch_news = true;
+                idx += 1;
+            }
+            "--pre-update" => {
+                pre_update = true;
+                idx += 1;
+            }
+            "--init-custom-checks" => {
+                init_custom_checks = true;
+                idx += 1;
+            }
+            "--enable-autostart" => {
+                enable_autostart = true;
+                idx += 1;
+            }
+            "--disable-autostart" => {
+                disable_autostart = true;
+                idx += 1;
+            }
+            "--check" => {
+                check = true;
+                idx += 1;
+            }
+            "--json" => {
+                json = true;
+                idx += 1;
+            }
+            "--markdown" => {
+                markdown = true;
+                idx += 1;
+            }
+            "--notify" => {
+                notify = true;
+                idx += 1;
+            }
+            _ if arg.starts_with("--tab=") => {
+                let rest = arg.trim_start_matches("--tab=");
+                tab = Some(parse_tab_name(rest).ok_or_else(|| format!("Unknown tab '{rest}'"))?);
+                idx += 1;
+            }
+            _ if arg.starts_with("--export-html=") => {
+                let rest = arg.trim_start_matches("--export-html=").trim();
+                if rest.is_empty() {
+                    return Err("Missing output file path after --export-html=".to_string());
+                }
+                export_html = Some(PathBuf::from(rest));
+                idx += 1;
+            }
+            other => {
+                return Err(format!("Unknown argument '{other}'"));
+            }
         }
     }
-    Ok(None)
+
+    let check_implied = check || markdown || notify || (json && !pre_update);
+    let mode_count = usize::from(tab.is_some())
+        + usize::from(tray)
+        + usize::from(smart)
+        + usize::from(arch_news)
+        + usize::from(pre_update)
+        + usize::from(init_custom_checks)
+        + usize::from(enable_autostart)
+        + usize::from(disable_autostart)
+        + usize::from(export_html.is_some())
+        + usize::from(check_implied);
+
+    if mode_count > 1 {
+        return Err("Conflicting CLI options specified".to_string());
+    }
+    if json && !pre_update && !check_implied {
+        return Err("--json can only be used with --check or --pre-update".to_string());
+    }
+    if (markdown || notify) && !check_implied {
+        return Err("--markdown and --notify can only be used with --check".to_string());
+    }
+    if usize::from(json) + usize::from(markdown) + usize::from(notify) > 1 {
+        return Err("--json, --markdown, and --notify are mutually exclusive".to_string());
+    }
+
+    if let Some(t) = tab {
+        return Ok(CliAction::Gui(t));
+    }
+    if tray {
+        return Ok(CliAction::Tray);
+    }
+    if smart {
+        return Ok(CliAction::Smart);
+    }
+    if arch_news {
+        return Ok(CliAction::ArchNews);
+    }
+    if pre_update {
+        return Ok(CliAction::PreUpdate { json });
+    }
+    if init_custom_checks {
+        return Ok(CliAction::InitCustomChecks);
+    }
+    if enable_autostart {
+        return Ok(CliAction::EnableAutostart);
+    }
+    if disable_autostart {
+        return Ok(CliAction::DisableAutostart);
+    }
+    if let Some(path) = export_html {
+        return Ok(CliAction::ExportHtml(path));
+    }
+    Ok(CliAction::Check {
+        json,
+        markdown,
+        notify,
+    })
+}
+
+fn write_export_file(path: &Path, content: &str) -> std::io::Result<()> {
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(path, content)
 }
 
 fn format_pre_update_json(gate: &maintenance::PreUpdateGate) -> Result<String, serde_json::Error> {
@@ -103,161 +278,136 @@ fn format_pre_update_json(gate: &maintenance::PreUpdateGate) -> Result<String, s
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
-
-    if args.is_empty() {
-        ui::run_gui(ui::ActiveTab::Overview);
-        return ExitCode::SUCCESS;
-    }
-
-    if args.iter().any(|a| a == "-h" || a == "--help") {
-        print_usage();
-        return ExitCode::SUCCESS;
-    }
-
-    if args.iter().any(|a| a == "-V" || a == "--version") {
-        println!("sysvet {}", env!("CARGO_PKG_VERSION"));
-        return ExitCode::SUCCESS;
-    }
-
-    match parse_tab_arg(&args) {
-        Ok(Some(tab)) => {
-            ui::run_gui(tab);
-            return ExitCode::SUCCESS;
-        }
-        Ok(None) => {}
+    let action = match parse_cli_args(&args) {
+        Ok(a) => a,
         Err(err) => {
             eprintln!("{err}");
             print_usage();
             return ExitCode::from(2);
         }
-    }
+    };
 
-    if let Some(pos) = args.iter().position(|a| a == "--export-html") {
-        let Some(path) = args.get(pos + 1) else {
-            eprintln!("Usage: sysvet --export-html <output.html>");
-            return ExitCode::from(2);
-        };
-        let report = checks::run_all_checks();
-        let cfg = AppSettings::load();
-        let html = report_export::to_html(&report, &cfg.ignored_checks);
-        if let Err(err) = std::fs::write(path, html) {
-            eprintln!("Failed to write HTML report to {path}: {err}");
-            return ExitCode::from(2);
-        }
-        println!("Saved HTML diagnostic report to {path}");
-        return ExitCode::SUCCESS;
-    }
-
-    if args.iter().any(|a| a == "--pre-update") {
-        let report = checks::run_all_checks();
-        let gate = maintenance::evaluate_pre_update_gate(&report);
-        if args.iter().any(|a| a == "--json") {
-            match format_pre_update_json(&gate) {
-                Ok(text) => println!("{text}"),
-                Err(err) => {
-                    eprintln!("Failed to serialize pre-update result: {err}");
-                    return ExitCode::from(2);
-                }
-            }
-        } else {
-            println!(
-                "Pre-Update Check: {}",
-                if gate.ready {
-                    "READY TO UPDATE"
-                } else {
-                    "REVIEW BEFORE UPDATING"
-                }
-            );
-            for (ok, msg) in &gate.items {
-                println!("  [{}] {msg}", if *ok { "OK" } else { "!!" });
-            }
-        }
-        return if gate.ready {
+    match action {
+        CliAction::Gui(tab) => {
+            ui::run_gui(tab);
             ExitCode::SUCCESS
-        } else {
-            ExitCode::from(1)
-        };
-    }
-
-    if args.iter().any(|a| a == "--tray") {
-        tray::run_tray_mode();
-        return ExitCode::SUCCESS;
-    }
-
-    if args.iter().any(|a| a == "--smart") {
-        let smart_checks = smart::run_deep_smart_scan();
-        for c in smart_checks {
+        }
+        CliAction::Help => {
+            print_usage();
+            ExitCode::SUCCESS
+        }
+        CliAction::Version => {
+            println!("sysvet {}", env!("CARGO_PKG_VERSION"));
+            ExitCode::SUCCESS
+        }
+        CliAction::ExportHtml(path) => {
+            let report = checks::run_all_checks();
+            let cfg = AppSettings::load();
+            let html = report_export::to_html(&report, &cfg.ignored_checks);
+            if let Err(err) = write_export_file(&path, &html) {
+                eprintln!("Failed to write HTML report to {}: {err}", path.display());
+                return ExitCode::from(2);
+            }
+            println!("Saved HTML diagnostic report to {}", path.display());
+            ExitCode::SUCCESS
+        }
+        CliAction::PreUpdate { json } => {
+            let report = checks::run_all_checks();
+            let gate = maintenance::evaluate_pre_update_gate(&report);
+            if json {
+                match format_pre_update_json(&gate) {
+                    Ok(text) => println!("{text}"),
+                    Err(err) => {
+                        eprintln!("Failed to serialize pre-update result: {err}");
+                        return ExitCode::from(2);
+                    }
+                }
+            } else {
+                println!(
+                    "Pre-Update Check: {}",
+                    if gate.ready {
+                        "READY TO UPDATE"
+                    } else {
+                        "REVIEW BEFORE UPDATING"
+                    }
+                );
+                for (ok, msg) in &gate.items {
+                    println!("  [{}] {msg}", if *ok { "OK" } else { "!!" });
+                }
+            }
+            if gate.ready {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::from(1)
+            }
+        }
+        CliAction::Tray => {
+            tray::run_tray_mode();
+            ExitCode::SUCCESS
+        }
+        CliAction::Smart => {
+            let smart_checks = smart::run_deep_smart_scan();
+            for c in smart_checks {
+                println!("[{:4}] {} — {}", c.severity.label(), c.title, c.summary);
+            }
+            ExitCode::SUCCESS
+        }
+        CliAction::ArchNews => {
+            let c = arch_news::check_arch_news();
             println!("[{:4}] {} — {}", c.severity.label(), c.title, c.summary);
+            if let Some(d) = c.details {
+                println!("{d}");
+            }
+            ExitCode::SUCCESS
         }
-        return ExitCode::SUCCESS;
-    }
-
-    if args.iter().any(|a| a == "--arch-news") {
-        let c = arch_news::check_arch_news();
-        println!("[{:4}] {} — {}", c.severity.label(), c.title, c.summary);
-        if let Some(d) = c.details {
-            println!("{d}");
-        }
-        return ExitCode::SUCCESS;
-    }
-
-    if args.iter().any(|a| a == "--init-custom-checks") {
-        match custom_checks::init_template() {
+        CliAction::InitCustomChecks => match custom_checks::init_template() {
             Ok(p) => {
                 println!("Custom checks file ready at {}", p.display());
-                return ExitCode::SUCCESS;
+                ExitCode::SUCCESS
             }
             Err(e) => {
                 eprintln!("Failed to create custom checks template: {e}");
+                ExitCode::from(2)
+            }
+        },
+        CliAction::EnableAutostart => {
+            let mut cfg = AppSettings::load();
+            cfg.check_on_login = true;
+            if let Err(err) = autostart::set_autostart_enabled(true).and_then(|()| cfg.save()) {
+                eprintln!("Failed to enable autostart: {err}");
                 return ExitCode::from(2);
             }
+            println!("Enabled post-boot health check on login.");
+            ExitCode::SUCCESS
+        }
+        CliAction::DisableAutostart => {
+            let mut cfg = AppSettings::load();
+            cfg.check_on_login = false;
+            if let Err(err) = autostart::set_autostart_enabled(false).and_then(|()| cfg.save()) {
+                eprintln!("Failed to disable autostart: {err}");
+                return ExitCode::from(2);
+            }
+            println!("Disabled post-boot health check on login.");
+            ExitCode::SUCCESS
+        }
+        CliAction::Check {
+            json,
+            markdown,
+            notify,
+        } => {
+            let report = checks::run_all_checks();
+            let cfg = AppSettings::load();
+            if notify {
+                autostart::maybe_notify(&report, &cfg);
+                return ExitCode::SUCCESS;
+            }
+            if markdown {
+                println!("{}", report_export::to_markdown(&report, &cfg.ignored_checks));
+                return ExitCode::SUCCESS;
+            }
+            cli::print_report(&report, json)
         }
     }
-
-    if args.iter().any(|a| a == "--enable-autostart") {
-        let mut cfg = AppSettings::load();
-        cfg.check_on_login = true;
-        if let Err(err) = autostart::set_autostart_enabled(true).and_then(|()| cfg.save()) {
-            eprintln!("Failed to enable autostart: {err}");
-            return ExitCode::from(2);
-        }
-        println!("Enabled post-boot health check on login.");
-        return ExitCode::SUCCESS;
-    }
-
-    if args.iter().any(|a| a == "--disable-autostart") {
-        let mut cfg = AppSettings::load();
-        cfg.check_on_login = false;
-        if let Err(err) = autostart::set_autostart_enabled(false).and_then(|()| cfg.save()) {
-            eprintln!("Failed to disable autostart: {err}");
-            return ExitCode::from(2);
-        }
-        println!("Disabled post-boot health check on login.");
-        return ExitCode::SUCCESS;
-    }
-
-    let json = args.iter().any(|a| a == "--json");
-    let markdown = args.iter().any(|a| a == "--markdown");
-    let notify = args.iter().any(|a| a == "--notify");
-    let check_mode = args.iter().any(|a| a == "--check") || json || markdown || notify;
-
-    if check_mode {
-        let report = checks::run_all_checks();
-        let cfg = AppSettings::load();
-        if notify {
-            autostart::maybe_notify(&report, &cfg);
-            return ExitCode::SUCCESS;
-        }
-        if markdown {
-            println!("{}", report_export::to_markdown(&report, &cfg.ignored_checks));
-            return ExitCode::SUCCESS;
-        }
-        return cli::print_report(&report, json);
-    }
-
-    eprintln!("Unknown arguments: {}", args.join(" "));
-    print_usage();
-    ExitCode::from(2)
 }
 
 #[cfg(test)]
@@ -269,13 +419,53 @@ mod tests {
     }
 
     #[test]
-    fn parse_tab_arg_validates_known_and_invalid_tabs() {
-        assert_eq!(parse_tab_arg(&s(&["--tab", "cleaner"])), Ok(Some(ui::ActiveTab::Cleaner)));
-        assert_eq!(parse_tab_arg(&s(&["--tab=Storage"])), Ok(Some(ui::ActiveTab::Storage)));
-        assert_eq!(parse_tab_arg(&s(&["--check"])), Ok(None));
-        assert!(parse_tab_arg(&s(&["--tab"])).is_err());
-        assert!(parse_tab_arg(&s(&["--tab", "nonexistent"])).is_err());
-        assert!(parse_tab_arg(&s(&["--tab=bogus"])).is_err());
+    fn parse_cli_args_validates_modes_flags_and_conflicts() {
+        assert_eq!(parse_cli_args(&s(&[])), Ok(CliAction::Gui(ui::ActiveTab::Overview)));
+        assert_eq!(
+            parse_cli_args(&s(&["--tab", "cleaner"])),
+            Ok(CliAction::Gui(ui::ActiveTab::Cleaner))
+        );
+        assert_eq!(
+            parse_cli_args(&s(&["--tab=Storage"])),
+            Ok(CliAction::Gui(ui::ActiveTab::Storage))
+        );
+        assert_eq!(
+            parse_cli_args(&s(&["--check", "--json"])),
+            Ok(CliAction::Check {
+                json: true,
+                markdown: false,
+                notify: false,
+            })
+        );
+        assert_eq!(
+            parse_cli_args(&s(&["--pre-update", "--json"])),
+            Ok(CliAction::PreUpdate { json: true })
+        );
+        assert_eq!(
+            parse_cli_args(&s(&["--export-html=/tmp/out.html"])),
+            Ok(CliAction::ExportHtml(PathBuf::from("/tmp/out.html")))
+        );
+
+        assert!(parse_cli_args(&s(&["--tab"])).is_err());
+        assert!(parse_cli_args(&s(&["--tab", "nonexistent"])).is_err());
+        assert!(parse_cli_args(&s(&["--tab=bogus"])).is_err());
+        assert!(parse_cli_args(&s(&["--export-html"])).is_err());
+        assert!(parse_cli_args(&s(&["--export-html="])).is_err());
+        assert!(parse_cli_args(&s(&["--export-html", "--json"])).is_err());
+        assert!(parse_cli_args(&s(&["--check", "--bogus"])).is_err());
+        assert!(parse_cli_args(&s(&["--check", "--json", "--markdown"])).is_err());
+        assert!(parse_cli_args(&s(&["--tray", "--check"])).is_err());
+        assert!(parse_cli_args(&s(&["--enable-autostart", "--disable-autostart"])).is_err());
+    }
+
+    #[test]
+    fn write_export_file_creates_missing_parent_dirs() {
+        let base = std::env::temp_dir().join(format!("sysvet-export-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let nested = base.join("reports").join("health.html");
+        write_export_file(&nested, "<html>ok</html>").unwrap();
+        assert_eq!(std::fs::read_to_string(&nested).unwrap(), "<html>ok</html>");
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]
