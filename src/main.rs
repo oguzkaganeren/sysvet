@@ -33,8 +33,8 @@ enum CliAction {
     Help,
     Version,
     Tray,
-    Smart,
-    ArchNews,
+    Smart { json: bool },
+    ArchNews { json: bool },
     PreUpdate { json: bool },
     InitCustomChecks,
     EnableAutostart,
@@ -54,8 +54,8 @@ fn print_usage() {
     println!("  sysvet                      Launch the desktop GUI");
     println!("  sysvet --tab <tab>          Launch GUI on a tab (overview, monitor, cleaner, storage, services, diagnostics, settings)");
     println!("  sysvet --tray               Run as a background system tray status icon");
-    println!("  sysvet --smart              Run privileged NVMe/SATA SMART disk scan");
-    println!("  sysvet --arch-news          Check Arch Linux news for manual-intervention notices");
+    println!("  sysvet --smart [--json]     Run privileged NVMe/SATA SMART disk scan");
+    println!("  sysvet --arch-news [--json] Check Arch Linux news for manual-intervention notices");
     println!("  sysvet --pre-update [--json] Check system readiness before updating");
     println!("  sysvet --init-custom-checks Create ~/.config/sysvet/custom_checks.json starter");
     println!("  sysvet --check              Run diagnostics and print a terminal summary");
@@ -191,7 +191,8 @@ fn parse_cli_args(args: &[String]) -> Result<CliAction, String> {
         }
     }
 
-    let check_implied = check || markdown || notify || (json && !pre_update);
+    let check_implied =
+        check || markdown || notify || (json && !pre_update && !smart && !arch_news);
     let mode_count = usize::from(tab.is_some())
         + usize::from(tray)
         + usize::from(smart)
@@ -206,8 +207,11 @@ fn parse_cli_args(args: &[String]) -> Result<CliAction, String> {
     if mode_count > 1 {
         return Err("Conflicting CLI options specified".to_string());
     }
-    if json && !pre_update && !check_implied {
-        return Err("--json can only be used with --check or --pre-update".to_string());
+    if json && !pre_update && !smart && !arch_news && !check_implied {
+        return Err(
+            "--json can only be used with --check, --pre-update, --smart, or --arch-news"
+                .to_string(),
+        );
     }
     if (markdown || notify) && !check_implied {
         return Err("--markdown and --notify can only be used with --check".to_string());
@@ -223,10 +227,10 @@ fn parse_cli_args(args: &[String]) -> Result<CliAction, String> {
         return Ok(CliAction::Tray);
     }
     if smart {
-        return Ok(CliAction::Smart);
+        return Ok(CliAction::Smart { json });
     }
     if arch_news {
-        return Ok(CliAction::ArchNews);
+        return Ok(CliAction::ArchNews { json });
     }
     if pre_update {
         return Ok(CliAction::PreUpdate { json });
@@ -257,6 +261,14 @@ fn write_export_file(path: &Path, content: &str) -> std::io::Result<()> {
         std::fs::create_dir_all(parent)?;
     }
     std::fs::write(path, content)
+}
+
+fn exit_code_for_severity(severity: model::Severity) -> ExitCode {
+    match severity {
+        model::Severity::Fail => ExitCode::from(2),
+        model::Severity::Warn => ExitCode::from(1),
+        model::Severity::Pass | model::Severity::Info => ExitCode::SUCCESS,
+    }
 }
 
 fn format_pre_update_json(gate: &maintenance::PreUpdateGate) -> Result<String, serde_json::Error> {
@@ -345,20 +357,46 @@ fn main() -> ExitCode {
             tray::run_tray_mode();
             ExitCode::SUCCESS
         }
-        CliAction::Smart => {
+        CliAction::Smart { json } => {
             let smart_checks = smart::run_deep_smart_scan();
-            for c in smart_checks {
-                println!("[{:4}] {} — {}", c.severity.label(), c.title, c.summary);
+            let worst = smart_checks
+                .iter()
+                .map(|c| c.severity)
+                .max()
+                .unwrap_or(model::Severity::Pass);
+            if json {
+                match serde_json::to_string_pretty(&smart_checks) {
+                    Ok(text) => println!("{text}"),
+                    Err(err) => {
+                        eprintln!("Failed to serialize SMART scan results: {err}");
+                        return ExitCode::from(2);
+                    }
+                }
+            } else {
+                for c in smart_checks {
+                    println!("[{:4}] {} — {}", c.severity.label(), c.title, c.summary);
+                }
             }
-            ExitCode::SUCCESS
+            exit_code_for_severity(worst)
         }
-        CliAction::ArchNews => {
+        CliAction::ArchNews { json } => {
             let c = arch_news::check_arch_news();
-            println!("[{:4}] {} — {}", c.severity.label(), c.title, c.summary);
-            if let Some(d) = c.details {
-                println!("{d}");
+            let sev = c.severity;
+            if json {
+                match serde_json::to_string_pretty(&c) {
+                    Ok(text) => println!("{text}"),
+                    Err(err) => {
+                        eprintln!("Failed to serialize Arch news result: {err}");
+                        return ExitCode::from(2);
+                    }
+                }
+            } else {
+                println!("[{:4}] {} — {}", c.severity.label(), c.title, c.summary);
+                if let Some(d) = c.details {
+                    println!("{d}");
+                }
             }
-            ExitCode::SUCCESS
+            exit_code_for_severity(sev)
         }
         CliAction::InitCustomChecks => match custom_checks::init_template() {
             Ok(p) => {
@@ -442,6 +480,14 @@ mod tests {
             Ok(CliAction::PreUpdate { json: true })
         );
         assert_eq!(
+            parse_cli_args(&s(&["--smart", "--json"])),
+            Ok(CliAction::Smart { json: true })
+        );
+        assert_eq!(
+            parse_cli_args(&s(&["--arch-news", "--json"])),
+            Ok(CliAction::ArchNews { json: true })
+        );
+        assert_eq!(
             parse_cli_args(&s(&["--export-html=/tmp/out.html"])),
             Ok(CliAction::ExportHtml(PathBuf::from("/tmp/out.html")))
         );
@@ -454,8 +500,12 @@ mod tests {
         assert!(parse_cli_args(&s(&["--export-html", "--json"])).is_err());
         assert!(parse_cli_args(&s(&["--check", "--bogus"])).is_err());
         assert!(parse_cli_args(&s(&["--check", "--json", "--markdown"])).is_err());
+        assert!(parse_cli_args(&s(&["--smart", "--markdown"])).is_err());
         assert!(parse_cli_args(&s(&["--tray", "--check"])).is_err());
         assert!(parse_cli_args(&s(&["--enable-autostart", "--disable-autostart"])).is_err());
+        assert_eq!(exit_code_for_severity(model::Severity::Pass), ExitCode::SUCCESS);
+        assert_eq!(exit_code_for_severity(model::Severity::Warn), ExitCode::from(1));
+        assert_eq!(exit_code_for_severity(model::Severity::Fail), ExitCode::from(2));
     }
 
     #[test]

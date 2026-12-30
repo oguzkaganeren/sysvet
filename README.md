@@ -47,8 +47,8 @@ sysvet --pre-update [--json]
 sysvet --version
 
 # On-demand deep checks & custom checks template
-sysvet --smart
-sysvet --arch-news
+sysvet --smart [--json]
+sysvet --arch-news [--json]
 sysvet --init-custom-checks
 
 # Silent post-boot check with desktop notifications & login autostart
