@@ -5,7 +5,7 @@ use crate::model::{DiagnosticReport, Severity};
 /// Generates a clean, privacy-safe Markdown support report (omits hostname/usernames).
 pub fn to_markdown(report: &DiagnosticReport, ignored_ids: &[String]) -> String {
     let score = report.health_score(ignored_ids);
-    let counts = report.counts();
+    let counts = report.counts_filtered(ignored_ids);
 
     let mut out = String::new();
     let _ = writeln!(out, "## sysvet Diagnostic Report");
@@ -76,7 +76,7 @@ pub fn to_markdown(report: &DiagnosticReport, ignored_ids: &[String]) -> String 
 /// Generates a standalone, privacy-safe HTML diagnostic report.
 pub fn to_html(report: &DiagnosticReport, ignored_ids: &[String]) -> String {
     let score = report.health_score(ignored_ids);
-    let counts = report.counts();
+    let counts = report.counts_filtered(ignored_ids);
     let mut rows = String::new();
     for c in &report.checks {
         if ignored_ids.iter().any(|id| id == &c.id) {
@@ -121,6 +121,7 @@ fn escape_html(s: &str) -> String {
         .replace('<', "&lt;")
         .replace('>', "&gt;")
         .replace('"', "&quot;")
+        .replace('\'', "&#39;")
 }
 
 #[cfg(test)]
@@ -164,5 +165,16 @@ mod tests {
         assert!(md.contains("94/100"));
         assert!(md.contains("7 unmerged .pacnew files"));
         assert!(!md.contains("secret-private-host"));
+
+        // Ignored warning must be excluded from both score and header counts
+        let md_ignored = to_markdown(&report, &["b".into()]);
+        assert!(md_ignored.contains("`100/100` (0 fail, 0 warn, 0 info, 1 pass)"));
+        assert!(md_ignored.contains("No active warnings or failures."));
+
+        let html = to_html(&report, &["b".into()]);
+        assert!(html.contains("100/100"));
+        assert!(html.contains("0 fail, 0 warn, 1 pass"));
+        assert!(!html.contains("7 unmerged .pacnew files"));
+        assert_eq!(escape_html("a'b\"c<d>&"), "a&#39;b&quot;c&lt;d&gt;&amp;");
     }
 }

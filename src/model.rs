@@ -143,8 +143,15 @@ pub struct SeverityCounts {
 
 impl DiagnosticReport {
     pub fn counts(&self) -> SeverityCounts {
+        self.counts_filtered(&[])
+    }
+
+    pub fn counts_filtered(&self, ignored_ids: &[String]) -> SeverityCounts {
         let mut counts = SeverityCounts::default();
         for check in &self.checks {
+            if ignored_ids.iter().any(|id| id == &check.id) {
+                continue;
+            }
             match check.severity {
                 Severity::Pass => counts.pass += 1,
                 Severity::Info => counts.info += 1,
