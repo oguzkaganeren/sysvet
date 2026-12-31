@@ -6,6 +6,32 @@ use serde::{Deserialize, Serialize};
 
 static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
+fn ensure_parent_dir(path: &Path) -> std::io::Result<()> {
+    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        fs::create_dir_all(parent)?;
+    }
+    Ok(())
+}
+
+pub fn write_file_atomic(path: &Path, data: &str) -> std::io::Result<()> {
+    ensure_parent_dir(path)?;
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let file_name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("sysvet");
+    let tmp_path = path.with_file_name(format!(".{file_name}.tmp.{}.{seq}", std::process::id()));
+    if let Err(err) = fs::write(&tmp_path, data) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(err);
+    }
+    if let Err(err) = fs::rename(&tmp_path, path) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(err);
+    }
+    Ok(())
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Language {
@@ -94,25 +120,8 @@ impl AppSettings {
     }
 
     pub fn save_to(&self, path: &Path) -> std::io::Result<()> {
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)?;
-        }
         let data = serde_json::to_string_pretty(self)?;
-        let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
-        let file_name = path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("config.json");
-        let tmp_path = path.with_file_name(format!(".{file_name}.tmp.{}.{seq}", std::process::id()));
-        if let Err(err) = fs::write(&tmp_path, data) {
-            let _ = fs::remove_file(&tmp_path);
-            return Err(err);
-        }
-        if let Err(err) = fs::rename(&tmp_path, path) {
-            let _ = fs::remove_file(&tmp_path);
-            return Err(err);
-        }
-        Ok(())
+        write_file_atomic(path, &data)
     }
 
     pub fn is_ignored(&self, check_id: &str) -> bool {
@@ -159,6 +168,8 @@ mod tests {
 
     #[test]
     fn load_sanitizes_ignored_checks_and_save_leaves_no_temp_files() {
+        assert!(ensure_parent_dir(Path::new("bare.json")).is_ok());
+
         let dir = std::env::temp_dir().join(format!("sysvet-settings-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();

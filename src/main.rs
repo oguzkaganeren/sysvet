@@ -255,12 +255,7 @@ fn parse_cli_args(args: &[String]) -> Result<CliAction, String> {
 }
 
 fn write_export_file(path: &Path, content: &str) -> std::io::Result<()> {
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        std::fs::create_dir_all(parent)?;
-    }
-    std::fs::write(path, content)
+    settings::write_file_atomic(path, content)
 }
 
 fn exit_code_for_severity(severity: model::Severity) -> ExitCode {
@@ -515,6 +510,9 @@ mod tests {
         let nested = base.join("reports").join("health.html");
         write_export_file(&nested, "<html>ok</html>").unwrap();
         assert_eq!(std::fs::read_to_string(&nested).unwrap(), "<html>ok</html>");
+        write_export_file(&nested, "<html>v2</html>").unwrap();
+        assert_eq!(std::fs::read_to_string(&nested).unwrap(), "<html>v2</html>");
+        assert_eq!(std::fs::read_dir(nested.parent().unwrap()).unwrap().count(), 1);
         let _ = std::fs::remove_dir_all(&base);
     }
 

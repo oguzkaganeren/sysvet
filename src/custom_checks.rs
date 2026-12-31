@@ -42,23 +42,18 @@ pub fn init_template() -> Result<PathBuf, String> {
     if path.exists() {
         return Ok(path);
     }
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
-    let sample = vec![
-        CustomCheckSpec {
-            id: "custom.home_exists".into(),
-            title: "Home directory accessible".into(),
-            kind: CustomCheckKind::PathExists {
-                path: "/home".into(),
-            },
-            fail_severity: Severity::Warn,
-            fix_hint: Some("Verify /home is mounted.".into()),
-            fix_command: Some("ls -la /home".into()),
+    let sample = vec![CustomCheckSpec {
+        id: "custom.home_exists".into(),
+        title: "Home directory accessible".into(),
+        kind: CustomCheckKind::PathExists {
+            path: "/home".into(),
         },
-    ];
+        fail_severity: Severity::Warn,
+        fix_hint: Some("Verify /home is mounted.".into()),
+        fix_command: Some("ls -la /home".into()),
+    }];
     let data = serde_json::to_string_pretty(&sample).map_err(|e| e.to_string())?;
-    fs::write(&path, data).map_err(|e| e.to_string())?;
+    crate::settings::write_file_atomic(&path, &data).map_err(|e| e.to_string())?;
     Ok(path)
 }
 
