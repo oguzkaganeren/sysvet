@@ -44,6 +44,7 @@ enum CliAction {
         json: bool,
         markdown: bool,
         notify: bool,
+        category: Option<model::Category>,
     },
 }
 
@@ -59,6 +60,8 @@ fn print_usage() {
     println!("  sysvet --pre-update [--json] Check system readiness before updating");
     println!("  sysvet --init-custom-checks Create ~/.config/sysvet/custom_checks.json starter");
     println!("  sysvet --check              Run diagnostics and print a terminal summary");
+    println!("  sysvet --check --category <cat>");
+    println!("                              Filter diagnostics by category (kernel, drivers, performance, storage, security, hygiene, packages)");
     println!("  sysvet --check --json       Run diagnostics and output JSON");
     println!("  sysvet --check --markdown   Run diagnostics and output a privacy-safe Markdown report");
     println!("  sysvet --check --notify     Run silently and send a desktop notification on issues");
@@ -81,6 +84,23 @@ fn parse_tab_name(name: &str) -> Option<ui::ActiveTab> {
             Some(ui::ActiveTab::Diagnostics)
         }
         "settings" => Some(ui::ActiveTab::Settings),
+        _ => None,
+    }
+}
+
+fn parse_category_name(name: &str) -> Option<model::Category> {
+    match name.trim().to_lowercase().as_str() {
+        "kernel" | "boot" | "boot_and_kernel" | "boot-and-kernel" => {
+            Some(model::Category::BootAndKernel)
+        }
+        "drivers" | "hardware" | "drivers_and_hardware" | "drivers-and-hardware" => {
+            Some(model::Category::DriversAndHardware)
+        }
+        "performance" | "gaming" => Some(model::Category::Performance),
+        "storage" | "disk" => Some(model::Category::Storage),
+        "security" => Some(model::Category::Security),
+        "hygiene" | "system_hygiene" | "system-hygiene" => Some(model::Category::SystemHygiene),
+        "packages" | "pacman" => Some(model::Category::Packages),
         _ => None,
     }
 }
@@ -109,6 +129,7 @@ fn parse_cli_args(args: &[String]) -> Result<CliAction, String> {
     let mut json = false;
     let mut markdown = false;
     let mut notify = false;
+    let mut category: Option<model::Category> = None;
 
     let mut idx = 0;
     while idx < args.len() {
@@ -172,6 +193,26 @@ fn parse_cli_args(args: &[String]) -> Result<CliAction, String> {
                 notify = true;
                 idx += 1;
             }
+            "--category" => {
+                let Some(next) = args.get(idx + 1) else {
+                    return Err("Missing category name after --category".to_string());
+                };
+                category = Some(parse_category_name(next).ok_or_else(|| {
+                    format!(
+                        "Unknown category '{next}' (expected: kernel, drivers, performance, storage, security, hygiene, packages)"
+                    )
+                })?);
+                idx += 2;
+            }
+            _ if arg.starts_with("--category=") => {
+                let rest = arg.trim_start_matches("--category=");
+                category = Some(parse_category_name(rest).ok_or_else(|| {
+                    format!(
+                        "Unknown category '{rest}' (expected: kernel, drivers, performance, storage, security, hygiene, packages)"
+                    )
+                })?);
+                idx += 1;
+            }
             _ if arg.starts_with("--tab=") => {
                 let rest = arg.trim_start_matches("--tab=");
                 tab = Some(parse_tab_name(rest).ok_or_else(|| format!("Unknown tab '{rest}'"))?);
@@ -191,8 +232,11 @@ fn parse_cli_args(args: &[String]) -> Result<CliAction, String> {
         }
     }
 
-    let check_implied =
-        check || markdown || notify || (json && !pre_update && !smart && !arch_news);
+    let check_implied = check
+        || markdown
+        || notify
+        || category.is_some()
+        || (json && !pre_update && !smart && !arch_news);
     let mode_count = usize::from(tab.is_some())
         + usize::from(tray)
         + usize::from(smart)
@@ -251,6 +295,7 @@ fn parse_cli_args(args: &[String]) -> Result<CliAction, String> {
         json,
         markdown,
         notify,
+        category,
     })
 }
 
@@ -427,8 +472,12 @@ fn main() -> ExitCode {
             json,
             markdown,
             notify,
+            category,
         } => {
-            let report = checks::run_all_checks();
+            let mut report = checks::run_all_checks();
+            if let Some(cat) = category {
+                report.checks.retain(|c| c.category == cat);
+            }
             let cfg = AppSettings::load();
             if notify {
                 autostart::maybe_notify(&report, &cfg);
@@ -468,8 +517,38 @@ mod tests {
                 json: true,
                 markdown: false,
                 notify: false,
+                category: None,
             })
         );
+        assert_eq!(
+            parse_cli_args(&s(&["--check", "--category", "security", "--json"])),
+            Ok(CliAction::Check {
+                json: true,
+                markdown: false,
+                notify: false,
+                category: Some(model::Category::Security),
+            })
+        );
+        assert_eq!(
+            parse_cli_args(&s(&["--category=Gaming"])),
+            Ok(CliAction::Check {
+                json: false,
+                markdown: false,
+                notify: false,
+                category: Some(model::Category::Performance),
+            })
+        );
+        assert!(parse_cli_args(&s(&["--category"])).is_err());
+        assert!(parse_cli_args(&s(&["--category", "bogus"])).is_err());
+        assert!(parse_cli_args(&s(&["--smart", "--category", "storage"])).is_err());
+        assert_eq!(parse_category_name("boot"), Some(model::Category::BootAndKernel));
+        assert_eq!(
+            parse_category_name("hardware"),
+            Some(model::Category::DriversAndHardware)
+        );
+        assert_eq!(parse_category_name("hygiene"), Some(model::Category::SystemHygiene));
+        assert_eq!(parse_category_name("pacman"), Some(model::Category::Packages));
+        assert_eq!(parse_category_name("invalid"), None);
         assert_eq!(
             parse_cli_args(&s(&["--pre-update", "--json"])),
             Ok(CliAction::PreUpdate { json: true })

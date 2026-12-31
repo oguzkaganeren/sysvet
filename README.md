@@ -40,6 +40,7 @@ sysvet --tray
 
 # Run diagnostics in the terminal (exit code: 0 healthy, 1 warnings, 2 errors)
 sysvet --check
+sysvet --check --category security
 sysvet --check --json
 sysvet --check --markdown
 sysvet --export-html report.html
