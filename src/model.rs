@@ -142,6 +142,7 @@ pub struct SeverityCounts {
 }
 
 impl DiagnosticReport {
+    #[cfg(test)]
     pub fn counts(&self) -> SeverityCounts {
         self.counts_filtered(&[])
     }
@@ -162,9 +163,15 @@ impl DiagnosticReport {
         counts
     }
 
+    #[cfg(test)]
     pub fn overall_severity(&self) -> Severity {
+        self.overall_severity_filtered(&[])
+    }
+
+    pub fn overall_severity_filtered(&self, ignored_ids: &[String]) -> Severity {
         self.checks
             .iter()
+            .filter(|c| !ignored_ids.iter().any(|id| id == &c.id))
             .map(|c| c.severity)
             .max()
             .unwrap_or(Severity::Pass)
@@ -225,5 +232,10 @@ mod tests {
             }
         );
         assert_eq!(report.overall_severity(), Severity::Warn);
+        assert_eq!(report.overall_severity_filtered(&["b".into()]), Severity::Info);
+        assert_eq!(
+            report.overall_severity_filtered(&["b".into(), "c".into()]),
+            Severity::Pass
+        );
     }
 }

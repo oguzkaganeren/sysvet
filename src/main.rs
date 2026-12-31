@@ -436,9 +436,9 @@ fn main() -> ExitCode {
             }
             if markdown {
                 println!("{}", report_export::to_markdown(&report, &cfg.ignored_checks));
-                return ExitCode::SUCCESS;
+                return exit_code_for_severity(report.overall_severity_filtered(&cfg.ignored_checks));
             }
-            cli::print_report(&report, json)
+            cli::print_report(&report, &cfg.ignored_checks, json)
         }
     }
 }

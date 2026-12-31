@@ -2,7 +2,7 @@ use std::process::ExitCode;
 
 use crate::model::{DiagnosticReport, Severity};
 
-pub fn print_report(report: &DiagnosticReport, json: bool) -> ExitCode {
+pub fn print_report(report: &DiagnosticReport, ignored_ids: &[String], json: bool) -> ExitCode {
     if json {
         match serde_json::to_string_pretty(report) {
             Ok(text) => println!("{text}"),
@@ -12,19 +12,19 @@ pub fn print_report(report: &DiagnosticReport, json: bool) -> ExitCode {
             }
         }
     } else {
-        print_human_report(report);
+        print_human_report(report, ignored_ids);
     }
 
-    match report.overall_severity() {
+    match report.overall_severity_filtered(ignored_ids) {
         Severity::Fail => ExitCode::from(2),
         Severity::Warn => ExitCode::from(1),
         Severity::Pass | Severity::Info => ExitCode::SUCCESS,
     }
 }
 
-fn print_human_report(report: &DiagnosticReport) {
-    let counts = report.counts();
-    let status = match report.overall_severity() {
+fn print_human_report(report: &DiagnosticReport, ignored_ids: &[String]) {
+    let counts = report.counts_filtered(ignored_ids);
+    let status = match report.overall_severity_filtered(ignored_ids) {
         Severity::Pass | Severity::Info => "HEALTHY",
         Severity::Warn => "NEEDS ATTENTION",
         Severity::Fail => "ISSUES FOUND",
@@ -54,6 +54,9 @@ fn print_human_report(report: &DiagnosticReport) {
     println!();
 
     for check in &report.checks {
+        if ignored_ids.iter().any(|id| id == &check.id) {
+            continue;
+        }
         println!(
             "[{:4}] [{}] {} — {}",
             check.severity.label(),
