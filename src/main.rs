@@ -45,6 +45,7 @@ enum CliAction {
         markdown: bool,
         notify: bool,
         category: Option<model::Category>,
+        min_severity: Option<model::Severity>,
     },
 }
 
@@ -62,6 +63,8 @@ fn print_usage() {
     println!("  sysvet --check              Run diagnostics and print a terminal summary");
     println!("  sysvet --check --category <cat>");
     println!("                              Filter diagnostics by category (kernel, drivers, performance, storage, security, hygiene, packages)");
+    println!("  sysvet --check --min-severity <lvl>");
+    println!("                              Filter diagnostics by minimum severity (pass, info, warn, fail)");
     println!("  sysvet --check --json       Run diagnostics and output JSON");
     println!("  sysvet --check --markdown   Run diagnostics and output a privacy-safe Markdown report");
     println!("  sysvet --check --notify     Run silently and send a desktop notification on issues");
@@ -105,6 +108,29 @@ fn parse_category_name(name: &str) -> Option<model::Category> {
     }
 }
 
+fn parse_severity_name(name: &str) -> Option<model::Severity> {
+    match name.trim().to_lowercase().as_str() {
+        "pass" | "ok" => Some(model::Severity::Pass),
+        "info" => Some(model::Severity::Info),
+        "warn" | "warning" => Some(model::Severity::Warn),
+        "fail" | "error" => Some(model::Severity::Fail),
+        _ => None,
+    }
+}
+
+fn apply_check_filters(
+    report: &mut model::DiagnosticReport,
+    category: Option<model::Category>,
+    min_severity: Option<model::Severity>,
+) {
+    if let Some(cat) = category {
+        report.checks.retain(|c| c.category == cat);
+    }
+    if let Some(min) = min_severity {
+        report.checks.retain(|c| c.severity >= min);
+    }
+}
+
 fn parse_cli_args(args: &[String]) -> Result<CliAction, String> {
     if args.is_empty() {
         return Ok(CliAction::Gui(ui::ActiveTab::Overview));
@@ -130,6 +156,7 @@ fn parse_cli_args(args: &[String]) -> Result<CliAction, String> {
     let mut markdown = false;
     let mut notify = false;
     let mut category: Option<model::Category> = None;
+    let mut min_severity: Option<model::Severity> = None;
 
     let mut idx = 0;
     while idx < args.len() {
@@ -227,6 +254,28 @@ fn parse_cli_args(args: &[String]) -> Result<CliAction, String> {
                 })?);
                 idx += 1;
             }
+            "--min-severity" => {
+                if min_severity.is_some() {
+                    return Err("--min-severity cannot be specified multiple times".to_string());
+                }
+                let Some(next) = args.get(idx + 1) else {
+                    return Err("Missing severity level after --min-severity".to_string());
+                };
+                min_severity = Some(parse_severity_name(next).ok_or_else(|| {
+                    format!("Unknown severity '{next}' (expected: pass, info, warn, fail)")
+                })?);
+                idx += 2;
+            }
+            _ if arg.starts_with("--min-severity=") => {
+                if min_severity.is_some() {
+                    return Err("--min-severity cannot be specified multiple times".to_string());
+                }
+                let rest = arg.trim_start_matches("--min-severity=");
+                min_severity = Some(parse_severity_name(rest).ok_or_else(|| {
+                    format!("Unknown severity '{rest}' (expected: pass, info, warn, fail)")
+                })?);
+                idx += 1;
+            }
             _ if arg.starts_with("--tab=") => {
                 if tab.is_some() {
                     return Err("--tab cannot be specified multiple times".to_string());
@@ -256,6 +305,7 @@ fn parse_cli_args(args: &[String]) -> Result<CliAction, String> {
         || markdown
         || notify
         || category.is_some()
+        || min_severity.is_some()
         || (json && !pre_update && !smart && !arch_news);
     let mode_count = usize::from(tab.is_some())
         + usize::from(tray)
@@ -316,6 +366,7 @@ fn parse_cli_args(args: &[String]) -> Result<CliAction, String> {
         markdown,
         notify,
         category,
+        min_severity,
     })
 }
 
@@ -493,11 +544,10 @@ fn main() -> ExitCode {
             markdown,
             notify,
             category,
+            min_severity,
         } => {
             let mut report = checks::run_all_checks();
-            if let Some(cat) = category {
-                report.checks.retain(|c| c.category == cat);
-            }
+            apply_check_filters(&mut report, category, min_severity);
             let cfg = AppSettings::load();
             if notify {
                 autostart::maybe_notify(&report, &cfg);
@@ -538,6 +588,7 @@ mod tests {
                 markdown: false,
                 notify: false,
                 category: None,
+                min_severity: None,
             })
         );
         assert_eq!(
@@ -547,6 +598,7 @@ mod tests {
                 markdown: false,
                 notify: false,
                 category: Some(model::Category::Security),
+                min_severity: None,
             })
         );
         assert_eq!(
@@ -556,8 +608,45 @@ mod tests {
                 markdown: false,
                 notify: false,
                 category: Some(model::Category::Performance),
+                min_severity: None,
             })
         );
+        assert_eq!(
+            parse_cli_args(&s(&[
+                "--check",
+                "--category",
+                "storage",
+                "--min-severity",
+                "warn",
+                "--json"
+            ])),
+            Ok(CliAction::Check {
+                json: true,
+                markdown: false,
+                notify: false,
+                category: Some(model::Category::Storage),
+                min_severity: Some(model::Severity::Warn),
+            })
+        );
+        assert_eq!(
+            parse_cli_args(&s(&["--min-severity=ERROR"])),
+            Ok(CliAction::Check {
+                json: false,
+                markdown: false,
+                notify: false,
+                category: None,
+                min_severity: Some(model::Severity::Fail),
+            })
+        );
+        assert!(parse_cli_args(&s(&["--min-severity"])).is_err());
+        assert!(parse_cli_args(&s(&["--min-severity", "critical"])).is_err());
+        assert!(parse_cli_args(&s(&["--min-severity", "warn", "--min-severity=fail"])).is_err());
+        assert!(parse_cli_args(&s(&["--smart", "--min-severity", "warn"])).is_err());
+        assert_eq!(parse_severity_name("ok"), Some(model::Severity::Pass));
+        assert_eq!(parse_severity_name("info"), Some(model::Severity::Info));
+        assert_eq!(parse_severity_name("warning"), Some(model::Severity::Warn));
+        assert_eq!(parse_severity_name("fail"), Some(model::Severity::Fail));
+        assert_eq!(parse_severity_name("invalid"), None);
         assert!(parse_cli_args(&s(&["--category"])).is_err());
         assert!(parse_cli_args(&s(&["--category", "bogus"])).is_err());
         assert!(parse_cli_args(&s(&["--smart", "--category", "storage"])).is_err());
@@ -632,5 +721,57 @@ mod tests {
         assert_eq!(val["ready"], false);
         assert_eq!(val["items"][0]["ok"], true);
         assert_eq!(val["items"][1]["message"], "/boot low space");
+    }
+
+    #[test]
+    fn apply_check_filters_combines_category_and_min_severity() {
+        let mut report = model::DiagnosticReport {
+            timestamp: "2027-01-01T00:00:00Z".into(),
+            system: model::SystemInfo {
+                distro_name: "Arch Linux".into(),
+                distro_id: "arch".into(),
+                distro_id_like: "arch".into(),
+                kernel_version: "6.18.0".into(),
+                boot_id: "boot-1".into(),
+                hostname: "host".into(),
+                uptime_secs: 60,
+                is_arch_based: true,
+                is_cachyos: false,
+            },
+            checks: vec![
+                model::CheckResult::new(
+                    "s.pass",
+                    model::Category::Storage,
+                    model::Severity::Pass,
+                    "Pass",
+                    "ok",
+                ),
+                model::CheckResult::new(
+                    "s.warn",
+                    model::Category::Storage,
+                    model::Severity::Warn,
+                    "Warn",
+                    "warn",
+                ),
+                model::CheckResult::new(
+                    "sec.fail",
+                    model::Category::Security,
+                    model::Severity::Fail,
+                    "Fail",
+                    "fail",
+                ),
+            ],
+            slowest_boot_units: Vec::new(),
+            boot_diff: None,
+            duration_ms: 5,
+        };
+
+        apply_check_filters(
+            &mut report,
+            Some(model::Category::Storage),
+            Some(model::Severity::Warn),
+        );
+        assert_eq!(report.checks.len(), 1);
+        assert_eq!(report.checks[0].id, "s.warn");
     }
 }
