@@ -179,9 +179,14 @@ fn evaluate_spec(spec: CustomCheckSpec) -> CheckResult {
             spec.title,
             fail_msg,
         );
-        if let Some(hint) = spec.fix_hint {
-            res = res.with_fix(hint, spec.fix_command);
-        }
+        res.fix_hint = spec
+            .fix_hint
+            .map(|h| h.trim().to_string())
+            .filter(|h| !h.is_empty());
+        res.fix_command = spec
+            .fix_command
+            .map(|c| c.trim().to_string())
+            .filter(|c| !c.is_empty());
         res
     }
 }
@@ -246,10 +251,15 @@ mod tests {
                 command: "   ".into(),
             },
             fail_severity: Severity::Warn,
-            fix_hint: None,
-            fix_command: None,
+            fix_hint: Some("   ".into()),
+            fix_command: Some("  systemctl restart foo  ".into()),
         });
         assert_eq!(empty_cmd.severity, Severity::Warn);
         assert!(empty_cmd.summary.contains("Empty command"));
+        assert_eq!(empty_cmd.fix_hint, None);
+        assert_eq!(
+            empty_cmd.fix_command.as_deref(),
+            Some("systemctl restart foo")
+        );
     }
 }

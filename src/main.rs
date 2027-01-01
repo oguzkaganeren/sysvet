@@ -136,19 +136,27 @@ fn parse_cli_args(args: &[String]) -> Result<CliAction, String> {
         let arg = args[idx].as_str();
         match arg {
             "--tab" => {
+                if tab.is_some() {
+                    return Err("--tab cannot be specified multiple times".to_string());
+                }
                 let Some(next) = args.get(idx + 1) else {
                     return Err("Missing tab name after --tab".to_string());
                 };
                 tab = Some(parse_tab_name(next).ok_or_else(|| format!("Unknown tab '{next}'"))?);
                 idx += 2;
             }
-            "--export-html" => match args.get(idx + 1).map(|s| s.trim()) {
-                Some(next) if !next.is_empty() && !next.starts_with('-') => {
-                    export_html = Some(PathBuf::from(next));
-                    idx += 2;
+            "--export-html" => {
+                if export_html.is_some() {
+                    return Err("--export-html cannot be specified multiple times".to_string());
                 }
-                _ => return Err("Missing output file path after --export-html".to_string()),
-            },
+                match args.get(idx + 1).map(|s| s.trim()) {
+                    Some(next) if !next.is_empty() && !next.starts_with('-') => {
+                        export_html = Some(PathBuf::from(next));
+                        idx += 2;
+                    }
+                    _ => return Err("Missing output file path after --export-html".to_string()),
+                }
+            }
             "--tray" => {
                 tray = true;
                 idx += 1;
@@ -194,6 +202,9 @@ fn parse_cli_args(args: &[String]) -> Result<CliAction, String> {
                 idx += 1;
             }
             "--category" => {
+                if category.is_some() {
+                    return Err("--category cannot be specified multiple times".to_string());
+                }
                 let Some(next) = args.get(idx + 1) else {
                     return Err("Missing category name after --category".to_string());
                 };
@@ -205,6 +216,9 @@ fn parse_cli_args(args: &[String]) -> Result<CliAction, String> {
                 idx += 2;
             }
             _ if arg.starts_with("--category=") => {
+                if category.is_some() {
+                    return Err("--category cannot be specified multiple times".to_string());
+                }
                 let rest = arg.trim_start_matches("--category=");
                 category = Some(parse_category_name(rest).ok_or_else(|| {
                     format!(
@@ -214,11 +228,17 @@ fn parse_cli_args(args: &[String]) -> Result<CliAction, String> {
                 idx += 1;
             }
             _ if arg.starts_with("--tab=") => {
+                if tab.is_some() {
+                    return Err("--tab cannot be specified multiple times".to_string());
+                }
                 let rest = arg.trim_start_matches("--tab=");
                 tab = Some(parse_tab_name(rest).ok_or_else(|| format!("Unknown tab '{rest}'"))?);
                 idx += 1;
             }
             _ if arg.starts_with("--export-html=") => {
+                if export_html.is_some() {
+                    return Err("--export-html cannot be specified multiple times".to_string());
+                }
                 let rest = arg.trim_start_matches("--export-html=").trim();
                 if rest.is_empty() {
                     return Err("Missing output file path after --export-html=".to_string());
@@ -577,6 +597,9 @@ mod tests {
         assert!(parse_cli_args(&s(&["--smart", "--markdown"])).is_err());
         assert!(parse_cli_args(&s(&["--tray", "--check"])).is_err());
         assert!(parse_cli_args(&s(&["--enable-autostart", "--disable-autostart"])).is_err());
+        assert!(parse_cli_args(&s(&["--tab", "cleaner", "--tab", "storage"])).is_err());
+        assert!(parse_cli_args(&s(&["--category", "security", "--category=storage"])).is_err());
+        assert!(parse_cli_args(&s(&["--export-html", "a.html", "--export-html=b.html"])).is_err());
         assert_eq!(exit_code_for_severity(model::Severity::Pass), ExitCode::SUCCESS);
         assert_eq!(exit_code_for_severity(model::Severity::Warn), ExitCode::from(1));
         assert_eq!(exit_code_for_severity(model::Severity::Fail), ExitCode::from(2));
