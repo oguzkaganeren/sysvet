@@ -36,6 +36,7 @@ enum CliAction {
     Smart { json: bool },
     ArchNews { json: bool },
     PreUpdate { json: bool },
+    CleanerScan { json: bool },
     InitCustomChecks,
     EnableAutostart,
     DisableAutostart,
@@ -59,6 +60,8 @@ fn print_usage() {
     println!("  sysvet --smart [--json]     Run privileged NVMe/SATA SMART disk scan");
     println!("  sysvet --arch-news [--json] Check Arch Linux news for manual-intervention notices");
     println!("  sysvet --pre-update [--json] Check system readiness before updating");
+    println!("  sysvet --cleaner-scan [--json]");
+    println!("                              Scan reclaimable system/dev caches, orphans, and .pacnew files (read-only)");
     println!("  sysvet --init-custom-checks Create ~/.config/sysvet/custom_checks.json starter");
     println!("  sysvet --check              Run diagnostics and print a terminal summary");
     println!("  sysvet --check --category <cat>");
@@ -147,6 +150,7 @@ fn parse_cli_args(args: &[String]) -> Result<CliAction, String> {
     let mut smart = false;
     let mut arch_news = false;
     let mut pre_update = false;
+    let mut cleaner_scan = false;
     let mut init_custom_checks = false;
     let mut enable_autostart = false;
     let mut disable_autostart = false;
@@ -198,6 +202,10 @@ fn parse_cli_args(args: &[String]) -> Result<CliAction, String> {
             }
             "--pre-update" => {
                 pre_update = true;
+                idx += 1;
+            }
+            "--cleaner-scan" => {
+                cleaner_scan = true;
                 idx += 1;
             }
             "--init-custom-checks" => {
@@ -306,12 +314,13 @@ fn parse_cli_args(args: &[String]) -> Result<CliAction, String> {
         || notify
         || category.is_some()
         || min_severity.is_some()
-        || (json && !pre_update && !smart && !arch_news);
+        || (json && !pre_update && !smart && !arch_news && !cleaner_scan);
     let mode_count = usize::from(tab.is_some())
         + usize::from(tray)
         + usize::from(smart)
         + usize::from(arch_news)
         + usize::from(pre_update)
+        + usize::from(cleaner_scan)
         + usize::from(init_custom_checks)
         + usize::from(enable_autostart)
         + usize::from(disable_autostart)
@@ -321,9 +330,9 @@ fn parse_cli_args(args: &[String]) -> Result<CliAction, String> {
     if mode_count > 1 {
         return Err("Conflicting CLI options specified".to_string());
     }
-    if json && !pre_update && !smart && !arch_news && !check_implied {
+    if json && !pre_update && !smart && !arch_news && !cleaner_scan && !check_implied {
         return Err(
-            "--json can only be used with --check, --pre-update, --smart, or --arch-news"
+            "--json can only be used with --check, --pre-update, --cleaner-scan, --smart, or --arch-news"
                 .to_string(),
         );
     }
@@ -348,6 +357,9 @@ fn parse_cli_args(args: &[String]) -> Result<CliAction, String> {
     }
     if pre_update {
         return Ok(CliAction::PreUpdate { json });
+    }
+    if cleaner_scan {
+        return Ok(CliAction::CleanerScan { json });
     }
     if init_custom_checks {
         return Ok(CliAction::InitCustomChecks);
@@ -397,6 +409,50 @@ fn format_pre_update_json(gate: &maintenance::PreUpdateGate) -> Result<String, s
         "ready": gate.ready,
         "items": items,
     }))
+}
+
+fn format_cleaner_snapshot(
+    snap: &cleaner::CleanerSnapshot,
+    json: bool,
+) -> Result<String, serde_json::Error> {
+    if json {
+        return serde_json::to_string_pretty(snap);
+    }
+    let total_label = if snap.total_reclaimable_mb >= 1024 {
+        format!("{:.2} GiB", snap.total_reclaimable_mb as f64 / 1024.0)
+    } else {
+        format!("{} MiB", snap.total_reclaimable_mb)
+    };
+    let mut lines = vec![format!(
+        "Cleaner Scan — Reclaimable: {total_label} | {} system, {} dev, {} orphan(s), {} .pacnew/.pacsave",
+        snap.system_items.len(),
+        snap.dev_items.len(),
+        snap.orphans.len(),
+        snap.pacnew_files.len(),
+    )];
+    if !snap.system_items.is_empty() {
+        lines.push(String::new());
+        lines.push("System caches:".to_string());
+        for item in &snap.system_items {
+            let root = if item.requires_root { " [root]" } else { "" };
+            lines.push(format!("  - {:<36} {:>9}{root}", item.title, item.size_label));
+        }
+    }
+    if !snap.dev_items.is_empty() {
+        lines.push(String::new());
+        lines.push("Developer caches:".to_string());
+        for item in &snap.dev_items {
+            lines.push(format!("  - {:<36} {:>9}", item.title, item.size_label));
+        }
+    }
+    if !snap.top_caches.is_empty() {
+        lines.push(String::new());
+        lines.push("Largest ~/.cache folders:".to_string());
+        for entry in &snap.top_caches {
+            lines.push(format!("  - {:<36} {:>5} MiB", entry.name, entry.size_mb));
+        }
+    }
+    Ok(lines.join("\n"))
 }
 
 fn main() -> ExitCode {
@@ -462,6 +518,20 @@ fn main() -> ExitCode {
                 ExitCode::SUCCESS
             } else {
                 ExitCode::from(1)
+            }
+        }
+        CliAction::CleanerScan { json } => {
+            let sys = checks::collect_system_info();
+            let snap = cleaner::collect_cleaner_snapshot(sys.is_arch_based);
+            match format_cleaner_snapshot(&snap, json) {
+                Ok(text) => {
+                    println!("{text}");
+                    ExitCode::SUCCESS
+                }
+                Err(err) => {
+                    eprintln!("Failed to format cleaner scan output: {err}");
+                    ExitCode::from(2)
+                }
             }
         }
         CliAction::Tray => {
@@ -663,6 +733,17 @@ mod tests {
             Ok(CliAction::PreUpdate { json: true })
         );
         assert_eq!(
+            parse_cli_args(&s(&["--cleaner-scan"])),
+            Ok(CliAction::CleanerScan { json: false })
+        );
+        assert_eq!(
+            parse_cli_args(&s(&["--cleaner-scan", "--json"])),
+            Ok(CliAction::CleanerScan { json: true })
+        );
+        assert!(parse_cli_args(&s(&["--cleaner-scan", "--check"])).is_err());
+        assert!(parse_cli_args(&s(&["--cleaner-scan", "--markdown"])).is_err());
+        assert!(parse_cli_args(&s(&["--cleaner-scan", "--min-severity", "warn"])).is_err());
+        assert_eq!(
             parse_cli_args(&s(&["--smart", "--json"])),
             Ok(CliAction::Smart { json: true })
         );
@@ -773,5 +854,63 @@ mod tests {
         );
         assert_eq!(report.checks.len(), 1);
         assert_eq!(report.checks[0].id, "s.warn");
+    }
+
+    #[test]
+    fn format_cleaner_snapshot_renders_text_and_json() {
+        let snap = cleaner::CleanerSnapshot {
+            system_items: vec![cleaner::CleanupItem {
+                id: "pacman_cache".into(),
+                title: "Clean Pacman package cache".into(),
+                description: "Keep 2 versions".into(),
+                size_label: "1.50 GB".into(),
+                reclaimable_mb: 1536,
+                requires_root: true,
+                safe_default: true,
+                command: "paccache -rk2".into(),
+            }],
+            dev_items: vec![cleaner::CleanupItem {
+                id: "cargo_cache".into(),
+                title: "Cargo registry cache".into(),
+                description: "Downloaded crates".into(),
+                size_label: "256 MB".into(),
+                reclaimable_mb: 256,
+                requires_root: false,
+                safe_default: false,
+                command: "rm -rf ~/.cargo/registry/cache".into(),
+            }],
+            orphans: vec![cleaner::OrphanPackage {
+                name: "unused-lib".into(),
+                version: "1.0-1".into(),
+                size_kib: 4096,
+                description: "Orphan library".into(),
+            }],
+            pacnew_files: vec![cleaner::PacnewEntry {
+                pacnew_path: "/etc/pacman.conf.pacnew".into(),
+                target_path: "/etc/pacman.conf".into(),
+                kind: "pacnew",
+            }],
+            top_caches: vec![cleaner::CacheDirEntry {
+                name: "paru".into(),
+                path: "/home/user/.cache/paru".into(),
+                size_mb: 320,
+            }],
+            total_reclaimable_mb: 1792,
+        };
+
+        let text = format_cleaner_snapshot(&snap, false).unwrap();
+        assert!(text.contains("Reclaimable: 1.75 GiB"));
+        assert!(text.contains("1 system, 1 dev, 1 orphan(s), 1 .pacnew/.pacsave"));
+        assert!(text.contains("Clean Pacman package cache"));
+        assert!(text.contains("[root]"));
+        assert!(text.contains("Cargo registry cache"));
+        assert!(text.contains("paru"));
+
+        let json_out = format_cleaner_snapshot(&snap, true).unwrap();
+        let val: serde_json::Value = serde_json::from_str(&json_out).unwrap();
+        assert_eq!(val["total_reclaimable_mb"], 1792);
+        assert_eq!(val["system_items"][0]["id"], "pacman_cache");
+        assert_eq!(val["orphans"][0]["name"], "unused-lib");
+        assert_eq!(val["pacnew_files"][0]["kind"], "pacnew");
     }
 }

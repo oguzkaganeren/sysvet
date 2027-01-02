@@ -1,13 +1,15 @@
 use std::fs;
 use std::path::Path;
 
+use serde::Serialize;
+
 use crate::checks::run_cmd;
 use crate::checks::storage::parse_journal_disk_mb;
 use crate::runner::{
     CommandStep, TaskSpec, is_safe_user_delete_path, is_valid_pkg_name, shell_quote,
 };
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
 pub struct CleanupItem {
     pub id: String,
     pub title: String,
@@ -19,7 +21,7 @@ pub struct CleanupItem {
     pub command: String,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
 pub struct OrphanPackage {
     pub name: String,
     pub version: String,
@@ -27,21 +29,21 @@ pub struct OrphanPackage {
     pub description: String,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
 pub struct PacnewEntry {
     pub pacnew_path: String,
     pub target_path: String,
     pub kind: &'static str,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
 pub struct CacheDirEntry {
     pub name: String,
     pub path: String,
     pub size_mb: u64,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
 pub struct CleanerSnapshot {
     pub system_items: Vec<CleanupItem>,
     pub dev_items: Vec<CleanupItem>,
