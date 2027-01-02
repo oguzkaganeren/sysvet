@@ -88,9 +88,26 @@ pub fn to_html(report: &DiagnosticReport, ignored_ids: &[String]) -> String {
             Severity::Info => "info",
             Severity::Pass => "pass",
         };
+        let mut extra = String::new();
+        if c.severity >= Severity::Warn {
+            if let Some(hint) = &c.fix_hint {
+                let _ = write!(
+                    extra,
+                    "<div class=\"hint\">Hint: {}</div>",
+                    escape_html(hint)
+                );
+            }
+            if let Some(cmd) = &c.fix_command {
+                let _ = write!(
+                    extra,
+                    "<div class=\"cmd\"><code>{}</code></div>",
+                    escape_html(cmd)
+                );
+            }
+        }
         let _ = writeln!(
             rows,
-            "<div class=\"card {cls}\"><span class=\"badge {cls}\">{}</span> <strong>{}</strong><div class=\"summary\">{}</div></div>",
+            "<div class=\"card {cls}\"><span class=\"badge {cls}\">{}</span> <strong>{}</strong><div class=\"summary\">{}</div>{extra}</div>",
             c.severity.label(),
             escape_html(&c.title),
             escape_html(&c.summary),
@@ -104,14 +121,16 @@ pub fn to_html(report: &DiagnosticReport, ignored_ids: &[String]) -> String {
          .card.warn{{border-left-color:#f59e0b}}.card.fail{{border-left-color:#f43f5e}}.card.info{{border-left-color:#60a5fa}}\
          .badge{{font-size:11px;font-weight:700;padding:2px 6px;border-radius:4px;margin-right:8px}}\
          .badge.pass{{background:#22c55e22;color:#22c55e}}.badge.warn{{background:#f59e0b22;color:#f59e0b}}.badge.fail{{background:#f43f5e22;color:#f43f5e}}.badge.info{{background:#60a5fa22;color:#60a5fa}}\
-         .summary{{color:#a1a1aa;font-size:13px;margin-top:4px}}</style></head><body>\
+         .summary{{color:#a1a1aa;font-size:13px;margin-top:4px}}.hint{{color:#d4d4d8;font-size:12px;margin-top:6px}}\
+         .cmd{{margin-top:4px}}.cmd code{{background:#09090b;border:1px solid #27272a;border-radius:4px;padding:2px 6px;font-size:12px;color:#e4e4e7}}</style></head><body>\
          <h1>sysvet Diagnostic Report</h1>\
-         <div class=\"meta\">{} · kernel {} · Health Score: <strong>{score}/100</strong> ({} fail, {} warn, {} pass)</div>\
+         <div class=\"meta\">{} · kernel {} · Health Score: <strong>{score}/100</strong> ({} fail, {} warn, {} info, {} pass)</div>\
          {rows}</body></html>",
         escape_html(&report.system.distro_name),
         escape_html(&report.system.kernel_version),
         counts.fail,
         counts.warn,
+        counts.info,
         counts.pass,
     )
 }
@@ -152,7 +171,9 @@ mod tests {
                     Severity::Warn,
                     "7 unmerged .pacnew files",
                     "Pending config merges",
-                ),
+                )
+                .with_fix("Merge with <pacdiff>", Some("sudo pacdiff & echo ok")),
+                CheckResult::new("c", Category::SystemHygiene, Severity::Info, "Info", "note"),
             ],
             slowest_boot_units: Vec::new(),
             boot_diff: None,
@@ -168,12 +189,17 @@ mod tests {
 
         // Ignored warning must be excluded from both score and header counts
         let md_ignored = to_markdown(&report, &["b".into()]);
-        assert!(md_ignored.contains("`100/100` (0 fail, 0 warn, 0 info, 1 pass)"));
+        assert!(md_ignored.contains("`100/100` (0 fail, 0 warn, 1 info, 1 pass)"));
         assert!(md_ignored.contains("No active warnings or failures."));
+
+        let html_all = to_html(&report, &[]);
+        assert!(html_all.contains("0 fail, 1 warn, 1 info, 1 pass"));
+        assert!(html_all.contains("Hint: Merge with &lt;pacdiff&gt;"));
+        assert!(html_all.contains("<code>sudo pacdiff &amp; echo ok</code>"));
 
         let html = to_html(&report, &["b".into()]);
         assert!(html.contains("100/100"));
-        assert!(html.contains("0 fail, 0 warn, 1 pass"));
+        assert!(html.contains("0 fail, 0 warn, 1 info, 1 pass"));
         assert!(!html.contains("7 unmerged .pacnew files"));
         assert_eq!(escape_html("a'b\"c<d>&"), "a&#39;b&quot;c&lt;d&gt;&amp;");
     }
