@@ -88,15 +88,28 @@ fn unescape_proc_mount_path(raw: &str) -> String {
         .replace("\\134", "\\")
 }
 
+fn normalize_mount_path(path: &str) -> &str {
+    let trimmed = path.trim();
+    if trimmed == "/" {
+        return "/";
+    }
+    let stripped = trimmed.trim_end_matches('/');
+    if stripped.is_empty() && trimmed.starts_with('/') {
+        "/"
+    } else {
+        stripped
+    }
+}
+
 fn is_mount_present_in(mounts_content: &str, target: &str) -> bool {
-    let normalized_target = target.trim();
+    let normalized_target = normalize_mount_path(target);
     if normalized_target.is_empty() {
         return false;
     }
     mounts_content.lines().any(|line| {
         line.split_whitespace()
             .nth(1)
-            .is_some_and(|mp| unescape_proc_mount_path(mp) == normalized_target)
+            .is_some_and(|mp| normalize_mount_path(&unescape_proc_mount_path(mp)) == normalized_target)
     })
 }
 
@@ -226,7 +239,9 @@ mod tests {
     fn mount_matcher_unescapes_spaces_and_rejects_invalid_service_unit() {
         let mounts = "/dev/sda1 / ext4 rw 0 0\n/dev/sdb1 /mnt/My\\040Backup\\040Drive btrfs rw 0 0\n";
         assert!(is_mount_present_in(mounts, "/"));
+        assert!(is_mount_present_in(mounts, "///"));
         assert!(is_mount_present_in(mounts, "/mnt/My Backup Drive"));
+        assert!(is_mount_present_in(mounts, "/mnt/My Backup Drive/"));
         assert!(!is_mount_present_in(mounts, "/mnt/Missing"));
         assert!(!is_mount_present_in(mounts, "   "));
 

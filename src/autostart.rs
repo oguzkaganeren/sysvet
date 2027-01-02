@@ -28,14 +28,17 @@ fn escape_desktop_exec_arg(arg: &str) -> String {
     if !needs_quotes {
         return cleaned.replace('%', "%%");
     }
+    // Per XDG Desktop Entry Spec, general string unescaping runs before Exec double-quoted
+    // argument parsing, so `"`, `` ` ``, `$` require `\\` and `\` requires `\\\\`.
     let mut out = String::with_capacity(cleaned.len() + 2);
     out.push('"');
     for ch in cleaned.chars() {
         match ch {
-            '\\' | '"' | '`' | '$' => {
-                out.push('\\');
+            '"' | '`' | '$' => {
+                out.push_str("\\\\");
                 out.push(ch);
             }
+            '\\' => out.push_str("\\\\\\\\"),
             '%' => out.push_str("%%"),
             _ => out.push(ch),
         }
@@ -187,5 +190,10 @@ mod tests {
         let tricky = format_autostart_entry("/opt/My 100% Apps/sysvet\nExec=evil");
         assert!(tricky.contains("Exec=\"/opt/My 100%% Apps/sysvetExec=evil\" --check --notify\n"));
         assert!(!tricky.contains("\nExec=evil"));
+
+        assert_eq!(
+            escape_desktop_exec_arg("/opt/a\"b$c`d\\e%f"),
+            "\"/opt/a\\\\\"b\\\\$c\\\\`d\\\\\\\\e%%f\""
+        );
     }
 }
